@@ -62,4 +62,6 @@ def load(path: str | Path) -> Config:
     watches = [Watch(**w) for w in raw.pop("watches", []) or []]
     pages = [ProductPage(**p) for p in raw.pop("product_pages", []) or []]
     stores = raw.pop("shopify_stores", []) or []
+    if os.environ.get("STATE_FILE"):
+        raw["state_file"] = os.environ["STATE_FILE"]  # lets Docker keep state on a volume
     return Config(watches=watches, product_pages=pages, shopify_stores=stores, **raw)

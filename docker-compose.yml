@@ -1,0 +1,15 @@
+services:
+  bot:
+    build: .
+    container_name: pokemon-card-bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: America/New_York   # change to your time zone, for log times
+    volumes:
+      - ./config.yaml:/data/config.yaml:ro
+      - bot-state:/data/state
+    command: ["watch", "--config", "/data/config.yaml"]
+
+volumes:
+  bot-state:

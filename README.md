@@ -86,7 +86,18 @@ pokemon-card-scraper check-page "https://www.walmart.com/ip/..."
 
 It prints the product, its stock and its price. If it says no product data was found or that it was blocked, the bot can't watch that page.
 
-To run the bot all the time, start it on an always-on computer or a small server (for example with `nohup`, a systemd service or a Docker container).
+### Run it all the time with Docker
+
+On any always-on computer or small server with Docker installed:
+
+```bash
+cp config.example.yaml config.yaml   # edit your watches
+cp .env.example .env                 # fill in keys and alerts
+docker compose up -d --build         # start in the background; restarts after reboots
+docker compose logs -f               # watch what it's doing
+```
+
+The bot's memory (`state.db`) lives in the `bot-state` Docker volume, so restarts don't trigger repeat alerts. After you edit `config.yaml`, run `docker compose restart`. After pulling new code, run `docker compose up -d --build`.
 
 ### Limits, plainly
 

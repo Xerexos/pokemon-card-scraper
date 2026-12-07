@@ -135,3 +135,9 @@ def test_config_load(tmp_path, monkeypatch):
     conf = cfg.load(tmp_path / "c.yaml")
     assert conf.bestbuy["api_key"] == "abc" and conf.ebay["client_id"] is None
     assert conf.watches[0].sources == ["ebay", "bestbuy", "shopify"]
+
+
+def test_state_file_env_override(tmp_path, monkeypatch):
+    monkeypatch.setenv("STATE_FILE", "/data/state/state.db")
+    (tmp_path / "c.yaml").write_text("state_file: other.db\n", encoding="utf-8")
+    assert cfg.load(tmp_path / "c.yaml").state_file == "/data/state/state.db"
