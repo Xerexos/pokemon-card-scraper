@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,7 @@ class Watch:
     exclude: list[str] = field(default_factory=list)
     max_price: float | None = None
     sources: list[str] = field(default_factory=lambda: ["ebay", "bestbuy", "shopify", "facebook_email"])
+    enabled: bool = True
 
 
 @dataclass
@@ -28,6 +29,7 @@ class ProductPage:
     url: str
     name: str | None = None
     max_price: float | None = None
+    enabled: bool = True
 
 
 @dataclass
@@ -43,6 +45,8 @@ class Config:
     ebay: dict[str, Any] = field(default_factory=dict)
     bestbuy: dict[str, Any] = field(default_factory=dict)
     facebook_email: dict[str, Any] = field(default_factory=dict)
+    paused: bool = False
+    watches_file: str = "watches.yaml"
 
 
 def load_dotenv(path: Path) -> None:
@@ -65,4 +69,36 @@ def load(path: str | Path) -> Config:
     stores = raw.pop("shopify_stores", []) or []
     if os.environ.get("STATE_FILE"):
         raw["state_file"] = os.environ["STATE_FILE"]  # lets Docker keep state on a volume
-    return Config(watches=watches, product_pages=pages, shopify_stores=stores, **raw)
+    conf = Config(watches=watches, product_pages=pages, shopify_stores=stores, **raw)
+    conf.watches_file = os.environ.get("WATCHES_FILE") or str(path.parent / "watches.yaml")
+    load_watches(conf)
+    return conf
+
+
+def load_watches(conf: Config) -> None:
+    """watches.yaml (written by the phone app) replaces the lists in config.yaml once it exists."""
+    wp = Path(conf.watches_file)
+    if not wp.exists():
+        return
+    data = yaml.safe_load(wp.read_text(encoding="utf-8")) or {}
+    conf.watches = [Watch(**w) for w in data.get("watches") or []]
+    conf.product_pages = [ProductPage(**p) for p in data.get("product_pages") or []]
+    conf.shopify_stores = list(data.get("shopify_stores") or [])
+    conf.interval_minutes = float(data.get("interval_minutes", conf.interval_minutes))
+    conf.paused = bool(data.get("paused", False))
+
+
+def save_watches(conf: Config) -> None:
+    data = {
+        "interval_minutes": conf.interval_minutes,
+        "paused": conf.paused,
+        "watches": [asdict(w) for w in conf.watches],
+        "product_pages": [asdict(p) for p in conf.product_pages],
+        "shopify_stores": conf.shopify_stores,
+    }
+    wp = Path(conf.watches_file)
+    wp.parent.mkdir(parents=True, exist_ok=True)
+    tmp = wp.with_suffix(".tmp")
+    tmp.write_text("# Managed by the phone app. Edit there, or stop the bot before editing by hand.\n"
+                   + yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    tmp.replace(wp)

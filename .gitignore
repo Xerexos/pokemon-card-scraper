@@ -10,3 +10,6 @@ dist/
 output/
 config.yaml
 state.db
+data/
+watches.yaml
+web_secret

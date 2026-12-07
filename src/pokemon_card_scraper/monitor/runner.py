@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import imaplib
 import logging
+import threading
 import time
 import unicodedata
 
@@ -60,7 +61,7 @@ class Bot:
             self.sources["bestbuy"].append(BestBuySource(self.http, config.bestbuy["api_key"]))
         else:
             log.info("Best Buy is off: set BESTBUY_API_KEY to turn it on")
-        self.sources["shopify"] = [ShopifySource(self.http, url) for url in config.shopify_stores]
+        self._set_stores(config.shopify_stores)
         fb = config.facebook_email or {}
         if fb.get("username") and fb.get("password"):
             self.sources["facebook_email"].append(FacebookEmailSource(
@@ -74,24 +75,59 @@ class Bot:
             log.info("Facebook email reader is off: set EMAIL_USERNAME and EMAIL_APP_PASSWORD to turn it on")
         self.pages = ProductPageSource(self.http)
         self._blocked_until: dict[str, float] = {}
+        self.problems: dict[str, str] = {}  # source → last error, shown in the phone app
+        self.last_run: float | None = None
+        self.last_alerts = 0
+        self.running = False
+        self._wake = threading.Event()
+        self._force = False
+        self.edit_lock = threading.Lock()
+
+    def _set_stores(self, urls: list[str]) -> None:
+        old = {s.base: s for s in self.sources.get("shopify", [])}
+        self.sources["shopify"] = [old.get(u.rstrip("/")) or ShopifySource(self.http, u) for u in urls]
+
+    @property
+    def enabled_sources(self) -> dict[str, bool]:
+        return {kind: bool(found) for kind, found in self.sources.items()}
+
+    def save(self) -> None:
+        """Write the watch lists after the phone app changed them, and pick up store changes."""
+        from .config import save_watches
+
+        save_watches(self.config)
+        self._set_stores(self.config.shopify_stores)
+
+    def check_now(self) -> None:
+        self._force = True
+        self._wake.set()
+
+    def _alert(self, listing: Listing, reason: str, watch: str) -> None:
+        self.notifier.send(listing, reason, watch)
+        self.state.add_alert(listing, reason, watch)
 
     def _fetch(self, name: str, call):
         if time.time() < self._blocked_until.get(name, 0):
             return None
         try:
-            return call()
+            result = call()
+            self.problems.pop(name, None)
+            return result
         except Blocked as exc:
             log.warning("%s blocked us (%s); pausing it for %d min", name, exc, BLOCK_BACKOFF // 60)
             self._blocked_until[name] = time.time() + BLOCK_BACKOFF
+            self.problems[name] = f"blocked: {exc}"
         except (requests.RequestException, OSError, imaplib.IMAP4.error, ValueError, KeyError) as exc:
             log.warning("%s failed: %s", name, exc)
+            self.problems[name] = str(exc)[:200]
         return None
 
     def run_once(self) -> int:
         sent = 0
+        self.running = True
         for source in self.sources["shopify"] + self.sources["facebook_email"]:
             source.reset()
-        for watch in self.config.watches:
+        for watch in [w for w in self.config.watches if w.enabled]:
             for kind in watch.sources:
                 for source in self.sources.get(kind, []):
                     kwargs = {"max_price": watch.max_price}
@@ -107,13 +143,13 @@ class Bot:
                             continue
                         reason = self.state.update(listing)
                         if reason and not first_run:
-                            self.notifier.send(listing, reason, watch.name)
+                            self._alert(listing, reason, watch.name)
                             sent += 1
                     if first_run:
                         self.state.mark_seeded(scope)
                         log.info("%s on %s: first check, saved %d listings without alerting",
                                  watch.name, source.name, sum(matches(item, watch) for item in found))
-        for page in self.config.product_pages:
+        for page in [p for p in self.config.product_pages if p.enabled]:
             listing = self._fetch(page.url, lambda: self.pages.check(page.url, page.name))
             if listing is None:
                 if time.time() >= self._blocked_until.get(page.url, 0):
@@ -124,13 +160,26 @@ class Bot:
                 continue
             reason = self.state.update(listing)
             if reason:
-                self.notifier.send(listing, "in stock" if reason == "new" else reason, page.name or listing.title)
+                self._alert(listing, "in stock" if reason == "new" else reason, page.name or listing.title)
                 sent += 1
+        self.running = False
+        self.last_run = time.time()
+        self.last_alerts = sent
         return sent
 
-    def run_forever(self) -> None:
-        while True:
+    def run_forever(self, stop: threading.Event | None = None) -> None:
+        stop = stop or threading.Event()
+        while not stop.is_set():
             started = time.time()
-            sent = self.run_once()
-            log.info("check done: %d alert(s); next in %g min", sent, self.config.interval_minutes)
-            time.sleep(max(0.0, self.config.interval_minutes * 60 - (time.time() - started)))
+            if self.config.paused and not self._force:
+                log.info("paused; not checking")
+            else:
+                try:
+                    sent = self.run_once()
+                    log.info("check done: %d alert(s); next in %g min", sent, self.config.interval_minutes)
+                except Exception:  # noqa: BLE001 - keep the bot alive whatever one check does
+                    self.running = False
+                    log.exception("check failed")
+            self._force = False
+            self._wake.wait(max(1.0, self.config.interval_minutes * 60 - (time.time() - started)))
+            self._wake.clear()

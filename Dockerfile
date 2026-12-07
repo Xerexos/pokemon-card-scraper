@@ -5,10 +5,11 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install --no-cache-dir . && useradd --create-home bot && mkdir -p /data/state && chown -R bot /data
+RUN pip install --no-cache-dir . && useradd --create-home --uid 1000 bot && mkdir -p /data/state && chown -R bot /data
 
 USER bot
 WORKDIR /data
 # Mount config.yaml at /data/config.yaml and a volume at /data/state (state.db lives there)
 ENTRYPOINT ["pokemon-card-scraper"]
-CMD ["watch", "--config", "/data/config.yaml"]
+EXPOSE 8080
+CMD ["watch", "--config", "/data/config.yaml", "--web", "--port", "8080"]

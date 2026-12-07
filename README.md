@@ -96,18 +96,55 @@ It prints the product, its stock and its price. If it says no product data was f
 
 The bot opens your inbox **read-only**, so emails aren't marked as read, moved or deleted. A price like `$65` in the post is used for `max_price`, and posts with no price still come through. Tip: add `wtb`, `iso` and `looking for` to `exclude` to skip want-to-buy posts.
 
-### Run it all the time with Docker
+### Phone app
 
-On any always-on computer or small server with Docker installed:
+The bot serves a small control panel on port 8080. Open it on your phone and add it to your home screen (Safari: Share → Add to Home Screen; Chrome: ⋮ → Add to Home screen). From there you can:
+- add, edit, turn off or delete searches,
+- add product pages to watch for restocks, and card shops,
+- change how often it checks, pause it, or run a check now,
+- see recent alerts and any site that's blocking the bot,
+- send a test alert.
+
+It's password protected (`WEB_PASSWORD` in `.env`). Changes are saved in `data/watches.yaml` and take effect at the next check. Once you've saved something in the app, the app's list replaces the `watches`, `product_pages` and `shopify_stores` from `config.yaml`.
+
+Alerts themselves arrive through the **ntfy** app (or Discord). The installer picks a private ntfy topic for you.
+
+**Keep the app off the open internet.** Don't forward port 8080 on your router. To reach it away from home, use [Tailscale](https://tailscale.com) (free): install it on the server and your phone, then open `http://<tailscale-ip>:8080`.
+
+### Install on Proxmox
+
+**1. Create the container.** In the Proxmox web UI, open your node's **Shell** and run:
 
 ```bash
-cp config.example.yaml config.yaml   # edit your watches
-cp .env.example .env                 # fill in keys and alerts
-docker compose up -d --build         # start in the background; restarts after reboots
-docker compose logs -f               # watch what it's doing
+curl -fsSLO https://raw.githubusercontent.com/Xerexos/pokemon-card-scraper/main/deploy/proxmox/create-lxc.sh
+TAILSCALE=1 bash create-lxc.sh
 ```
 
-The bot's memory (`state.db`) lives in the `bot-state` Docker volume, so restarts don't trigger repeat alerts. After you edit `config.yaml`, run `docker compose restart`. After pulling new code, run `docker compose up -d --build`.
+The repository is private, so that download needs a token. Simplest: copy and paste the script from GitHub into a file on the host instead. The script creates a small Debian 12 container (1 CPU, 1 GB RAM, 8 GB disk, starts on boot) with Docker installed. Settings like `STORAGE=local-zfs` or `BRIDGE=vmbr1` can go before `bash`. Leave out `TAILSCALE=1` if you only need the app at home.
+
+**2. Install the bot.** The script prints the next steps:
+
+```bash
+pct enter <container-id>
+git clone https://github.com/Xerexos/pokemon-card-scraper.git /opt/card-bot
+bash /opt/card-bot/deploy/install.sh
+```
+
+Since the repo is private, git asks for a username and password. Use your GitHub username and a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with read-only **Contents** access to this repo as the password.
+
+`install.sh` creates `.env` with a random app password and ntfy topic, builds the bot and starts it. It ends by printing the app address, the password and the ntfy topic.
+
+**3. Finish setup.** Add whichever keys you use to `/opt/card-bot/.env` (eBay, Best Buy, email for Facebook groups, Discord), then run `docker compose up -d` in `/opt/card-bot`. With Tailscale, also run `tailscale up` and sign in.
+
+**Updating:** `cd /opt/card-bot && git pull && docker compose up -d --build`. Your settings and `data/` are kept.
+
+### Run with Docker anywhere else
+
+```bash
+cp config.example.yaml config.yaml && cp .env.example .env   # set WEB_PASSWORD at least
+mkdir -p data && sudo chown 1000:1000 data
+docker compose up -d --build
+```
 
 ### Limits, plainly
 

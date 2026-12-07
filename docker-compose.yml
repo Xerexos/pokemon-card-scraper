@@ -5,11 +5,12 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      TZ: America/New_York   # change to your time zone, for log times
+      TZ: ${TZ:-America/New_York}
+      STATE_FILE: /data/state/state.db
+      WATCHES_FILE: /data/state/watches.yaml   # what the phone app edits
+    ports:
+      - "8080:8080"                            # phone app: http://SERVER-IP:8080
     volumes:
       - ./config.yaml:/data/config.yaml:ro
-      - bot-state:/data/state
-    command: ["watch", "--config", "/data/config.yaml"]
-
-volumes:
-  bot-state:
+      - ./data:/data/state                     # memory, alert history, phone-app edits
+    command: ["watch", "--config", "/data/config.yaml", "--web", "--port", "8080"]

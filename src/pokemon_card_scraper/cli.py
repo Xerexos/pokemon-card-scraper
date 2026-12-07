@@ -29,6 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     watch = sub.add_parser("watch", help="watch stores and marketplaces and send alerts")
     watch.add_argument("-c", "--config", type=Path, default=Path("config.yaml"))
     watch.add_argument("--once", action="store_true", help="run one check and exit")
+    watch.add_argument("--web", action="store_true", help="also serve the phone app (needs WEB_PASSWORD)")
+    watch.add_argument("--port", type=int, default=8080)
 
     page = sub.add_parser("check-page", help="show what the bot reads from one product page")
     page.add_argument("url")
@@ -79,6 +81,11 @@ def _monitor(args: argparse.Namespace) -> int:
     bot = Bot(monitor_config.load(args.config))
     if args.once:
         bot.run_once()
+    elif args.web:
+        from .monitor.web import serve
+
+        logging.info("phone app on port %d", args.port)
+        serve(bot, port=args.port)
     else:
         bot.run_forever()
     return 0
