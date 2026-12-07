@@ -9,6 +9,17 @@ import requests
 from .models import Listing
 
 log = logging.getLogger(__name__)
+URGENT_REASONS = {"restock", "in stock"}
+STORE_SOURCES = ("bestbuy", "shopify:", "page:", "store_email")
+
+
+def is_urgent(listing: Listing, reason: str) -> bool:
+    """Restocks are urgent: they sell out in minutes. Everything else is a normal alert."""
+    if reason in URGENT_REASONS:
+        return True
+    return reason == "new" and listing.source.startswith(STORE_SOURCES)
+
+
 LABELS = {"new": "New listing", "in stock": "In stock", "restock": "Back in stock", "price drop": "Price drop"}
 
 
@@ -27,29 +38,42 @@ def describe(listing: Listing, reason: str, watch: str) -> tuple[str, str]:
 
 class Notifier:
     def __init__(self, discord_webhook: str | None = None, ntfy_topic: str | None = None,
-                 ntfy_server: str = "https://ntfy.sh") -> None:
+                 ntfy_server: str = "https://ntfy.sh", urgent_restocks: bool = True,
+                 discord_urgent_mention: str | None = None) -> None:
         self.discord_webhook = discord_webhook or None
-        self.ntfy_url = f"{ntfy_server.rstrip('/')}/{ntfy_topic}" if ntfy_topic else None
+        self.urgent_restocks = urgent_restocks
+        self.discord_urgent_mention = discord_urgent_mention or None
+        self.ntfy_server = ntfy_server.rstrip("/")
+        self.ntfy_topic = ntfy_topic or None
 
     def send(self, listing: Listing, reason: str, watch: str) -> None:
         title, body = describe(listing, reason, watch)
-        self.send_text(title, body, listing.url, listing.image)
+        urgent = self.urgent_restocks and is_urgent(listing, reason)
+        self.send_text(("🚨 " if urgent else "") + title, body, listing.url, listing.image,
+                       tag="rotating_light" if urgent else "bell", urgent=urgent)
 
     def send_text(self, title: str, body: str, url: str | None = None, image: str | None = None,
-                  tag: str = "rotating_light") -> None:
+                  tag: str = "bell", urgent: bool = False) -> None:
         print(f"\n🔔 {title}\n{body}" + (f"\n{url}" if url else ""), flush=True)
         if self.discord_webhook:
-            embed = {"title": title[:256], "description": body[:4000], "color": 0xFFCB05}
+            embed = {"title": title[:256], "description": body[:4000], "color": 0xE3350D if urgent else 0xFFCB05}
             if url:
                 embed["url"] = url
             if image:
                 embed["thumbnail"] = {"url": image}
-            self._post(self.discord_webhook, json={"embeds": [embed]})
-        if self.ntfy_url:
-            headers = {"Title": title.encode("utf-8"), "Tags": tag}
+            payload = {"embeds": [embed]}
+            if urgent and self.discord_urgent_mention:
+                payload["content"] = self.discord_urgent_mention
+                payload["allowed_mentions"] = {"parse": ["everyone"]}  # needed for @here / @everyone to ping
+            self._post(self.discord_webhook, json=payload)
+        if self.ntfy_topic:
+            # JSON publishing keeps accents and emoji intact. Priority 5 ("urgent"): long vibration
+            # and pop-up on Android, time-sensitive on iPhone.
+            message = {"topic": self.ntfy_topic, "title": title, "message": body,
+                       "tags": [tag], "priority": 5 if urgent else 3}
             if url:
-                headers["Click"] = url
-            self._post(self.ntfy_url, data=body.encode("utf-8"), headers=headers)
+                message["click"] = url
+            self._post(self.ntfy_server + "/", json=message)
 
     @staticmethod
     def _post(url: str, **kwargs) -> None:

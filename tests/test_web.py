@@ -125,3 +125,10 @@ def test_no_quick_check_when_nothing_to_check(tmp_path):
     bot.config.watches = []
     login(client)
     assert "Quick check" not in client.get("/").get_data(as_text=True)
+
+
+def test_urgent_test_alert_button(tmp_path):
+    bot, client = make(tmp_path)
+    csrf = login(client)
+    client.post("/test-alert", data={"csrf": csrf, "urgent": "1"})
+    assert bot.notifier.sent[-1][1] == "restock"

@@ -143,6 +143,7 @@ HOME = """<h1>Card Bot</h1>
 <div class="checks"><label><input type="checkbox" name="paused" {{ 'checked' if bot.config.paused }}> Pause the bot</label></div>
 <div class="actions"><button>Save</button></div></form>
 <div class="actions"><form method="post" action="{{ url_for('test_alert') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="plain">Send test alert</button></form>
+<form method="post" action="{{ url_for('test_alert') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="urgent" value="1"><button class="plain">Send urgent test</button></form>
 <form method="post" action="{{ url_for('logout') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="plain">Sign out</button></form></div>"""
 
 EDIT = """<p><a href="{{ url_for('home') }}">‹ Back</a></p><h1>{{ 'New search' if new else w.name }}</h1>
@@ -370,6 +371,10 @@ def create_app(bot: Bot, password: str) -> Flask:
 
     @app.post("/test-alert")
     def test_alert():
+        if request.form.get("urgent"):
+            bot.notifier.send(Listing(source="test", id="test", title="Urgent test from Card Bot: this is how restocks arrive",
+                                      url=request.host_url, price=None, in_stock=True), "restock", "Test")
+            return done("Urgent test sent. If it didn't sound or pop up, check the ntfy app's notification settings.")
         bot.notifier.send(Listing(source="test", id="test", title="Test alert from Card Bot",
                                   url=request.host_url, price=None, in_stock=True), "new", "Test")
         return done("Test alert sent. Check Discord or the ntfy app.")

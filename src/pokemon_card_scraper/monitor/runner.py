@@ -77,7 +77,9 @@ class Bot:
         self.state = state or State(config.state_file)
         alerts = config.alerts or {}
         self.notifier = notifier or Notifier(alerts.get("discord_webhook"), alerts.get("ntfy_topic"),
-                                             alerts.get("ntfy_server") or "https://ntfy.sh")
+                                             alerts.get("ntfy_server") or "https://ntfy.sh",
+                                             urgent_restocks=alerts.get("urgent_restocks", True) is not False,
+                                             discord_urgent_mention=alerts.get("discord_urgent_mention"))
         self.sources: dict[str, list] = {"ebay": [], "bestbuy": [], "shopify": [], "facebook_email": [], "store_email": []}
         if config.ebay.get("client_id") and config.ebay.get("client_secret"):
             self.sources["ebay"].append(EbaySource(self.http, config.ebay["client_id"], config.ebay["client_secret"]))

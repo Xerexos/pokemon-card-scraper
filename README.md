@@ -111,6 +111,14 @@ It's password protected (`WEB_PASSWORD` in `.env`). Changes are saved in `data/w
 
 Alerts themselves arrive through the **ntfy** app (or Discord). The installer picks a private ntfy topic for you.
 
+### Urgent restock alerts
+
+Restocks (an item back in stock or newly in stock, a store's "back in stock" email, a new in-stock listing at Best Buy or a card shop) are sent as **urgent** ntfy alerts and marked 🚨. New eBay listings, Facebook posts and price drops stay normal. Set `urgent_restocks: false` in `config.yaml` to turn this off. To also ping your Discord channel, set `discord_urgent_mention: "@here"`.
+
+Set up your phone once, then tap **Send urgent test** in the app to check:
+- **Android:** in the ntfy app, open your topic → ⋮ → **Notification settings**. Urgent alerts already vibrate long and pop up. To have them sound in Do Not Disturb, go to Android Settings → Notifications → Do Not Disturb → Apps, and add ntfy.
+- **iPhone:** urgent alerts are "time-sensitive". In Settings → Notifications → ntfy, turn on **Time Sensitive Notifications**, and allow ntfy in each Focus mode you use (Settings → Focus → *mode* → Apps). The ring/silent switch still mutes the sound; only the banner and vibration come through.
+
 **Keep the app off the open internet.** Don't forward port 8080 on your router. To reach it away from home, use [Tailscale](https://tailscale.com) (free): install it on the server and your phone, then open `http://<tailscale-ip>:8080`.
 
 ### Install on Proxmox

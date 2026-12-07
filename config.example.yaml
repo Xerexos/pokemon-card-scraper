@@ -9,6 +9,8 @@ state_file: state.db
 alerts:
   discord_webhook: ${DISCORD_WEBHOOK_URL}   # Discord channel → Edit Channel → Integrations → Webhooks
   ntfy_topic: ${NTFY_TOPIC}                 # phone push: install the ntfy app and subscribe to this topic
+  urgent_restocks: true                     # restocks arrive as urgent ntfy alerts (see README for phone setup)
+  # discord_urgent_mention: "@here"         # also ping the Discord channel on restocks
 
 ebay:                       # free keys: https://developer.ebay.com (Production keyset)
   client_id: ${EBAY_CLIENT_ID}
