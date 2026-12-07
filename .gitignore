@@ -8,3 +8,5 @@ build/
 dist/
 .env
 output/
+config.yaml
+state.db

@@ -1,0 +1,50 @@
+# Copy to config.yaml and edit. ${NAMES} come from your environment or the .env file.
+
+interval_minutes: 10        # how often to check everything
+request_gap_seconds: 5      # minimum pause between two requests to the same website
+respect_robots_txt: true
+state_file: state.db
+
+alerts:
+  discord_webhook: ${DISCORD_WEBHOOK_URL}   # Discord channel → Edit Channel → Integrations → Webhooks
+  ntfy_topic: ${NTFY_TOPIC}                 # phone push: install the ntfy app and subscribe to this topic
+
+ebay:                       # free keys: https://developer.ebay.com (Production keyset)
+  client_id: ${EBAY_CLIENT_ID}
+  client_secret: ${EBAY_CLIENT_SECRET}
+  # category_ids: "183454"  # optional: limit to an eBay category id
+
+bestbuy:                    # free key: https://developer.bestbuy.com
+  api_key: ${BESTBUY_API_KEY}
+
+# Card distributors and hobby shops that run on Shopify. The bot reads each store's
+# public catalogue (https://store/products.json). Put in your own stores' addresses.
+shopify_stores:
+  # - https://your-local-card-shop.com
+
+# Searches. Each one runs on every source in `sources`.
+# require: words the title must contain (default: every word of the query)
+# exclude: words that rule a listing out
+watches:
+  - name: Prismatic Evolutions Elite Trainer Box
+    query: prismatic evolutions elite trainer box
+    require: [prismatic, elite trainer box]
+    exclude: [empty, "box only", "no packs", sleeves, "code card", proxy, custom]
+    max_price: 90
+    sources: [ebay, bestbuy, shopify]
+
+  - name: Surging Sparks Booster Box
+    query: surging sparks booster box
+    require: [surging sparks, booster box]
+    exclude: [empty, case, "booster bundle"]
+    max_price: 180
+    sources: [ebay, shopify]
+
+# Single product pages to watch for restocks (Target, Walmart, Costco, Pokémon Center,
+# GameStop, distributors...). Test a page first: pokemon-card-scraper check-page URL
+product_pages:
+  # - name: Target - Prismatic Evolutions ETB
+  #   url: https://www.target.com/p/...
+  #   max_price: 60
+  # - name: Walmart - Surging Sparks Booster Bundle
+  #   url: https://www.walmart.com/ip/...
