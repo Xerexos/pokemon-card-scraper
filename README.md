@@ -104,7 +104,8 @@ The bot serves a small control panel on port 8080. Open it on your phone and add
 - add product pages to watch for restocks, and card shops,
 - change how often it checks, pause it, or run a check now,
 - see recent alerts and any site that's blocking the bot,
-- send a test alert.
+- send a test alert,
+- **quick-check** by hand: one button per watched product page, showing the bot's last result next to it, plus one-tap links to each of your searches on Target, Costco, Walmart and Best Buy. Pages open in the store's app if it's installed. Items you've tapped turn grey for an hour so you can see where you are in the list. You're the one browsing, so nothing gets blocked.
 
 It's password protected (`WEB_PASSWORD` in `.env`). Changes are saved in `data/watches.yaml` and take effect at the next check. Once you've saved something in the app, the app's list replaces the `watches`, `product_pages` and `shopify_stores` from `config.yaml`.
 

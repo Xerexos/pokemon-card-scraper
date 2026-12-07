@@ -97,3 +97,31 @@ def test_output_is_escaped(tmp_path):
     client.post("/search/new", data={"csrf": csrf, "name": "<script>x</script>", "query": "q", "sources": ["ebay"]})
     page = client.get("/").get_data(as_text=True)
     assert "<script>x</script>" not in page and "&lt;script&gt;" in page
+
+
+def test_quick_check_list(tmp_path):
+    from pokemon_card_scraper.monitor.config import ProductPage
+
+    bot, client = make(tmp_path)
+    bot.config.watches = [Watch(name="PE ETB", query="prismatic evolutions etb", max_price=60),
+                          Watch(name="All FB posts", query="*", sources=["facebook_email"]),
+                          Watch(name="FB only", query="etb", sources=["facebook_email"])]
+    bot.config.product_pages = [ProductPage(url="https://www.target.com/p/x/-/A-1", name="Target ETB"),
+                                ProductPage(url="https://www.costco.com/y.html", name="Off", enabled=False)]
+    bot.page_status["https://www.target.com/p/x/-/A-1"] = "out of stock"
+    login(client)
+    page = client.get("/").get_data(as_text=True)
+    assert "Quick check" in page
+    assert 'href="https://www.target.com/p/x/-/A-1"' in page and "bot: out of stock" in page
+    assert "Off" not in page.split("<h2>Searches</h2>")[0]  # disabled pages left out
+    assert "https://www.target.com/s?searchTerm=prismatic+evolutions+etb" in page
+    assert "https://www.costco.com/CatalogSearch?keyword=prismatic+evolutions+etb" in page
+    assert "All FB posts" not in page.split("<h2>Searches</h2>")[0]  # Facebook-only searches skipped
+    assert "FB only" not in page.split("<h2>Searches</h2>")[0]
+
+
+def test_no_quick_check_when_nothing_to_check(tmp_path):
+    bot, client = make(tmp_path)
+    bot.config.watches = []
+    login(client)
+    assert "Quick check" not in client.get("/").get_data(as_text=True)

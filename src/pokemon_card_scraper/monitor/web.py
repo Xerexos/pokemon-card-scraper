@@ -12,6 +12,7 @@ import secrets
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote_plus
 
 from flask import Flask, abort, redirect, render_template_string, request, session, url_for
 
@@ -21,6 +22,14 @@ from .runner import Bot
 
 SOURCES = {"ebay": "eBay", "bestbuy": "Best Buy", "shopify": "Card shops", "facebook_email": "Facebook groups",
            "store_email": "Store restock emails"}
+
+# Store search pages for the quick-check list. You open these yourself on your phone.
+STORE_SEARCH = {
+    "Target": "https://www.target.com/s?searchTerm={q}",
+    "Costco": "https://www.costco.com/CatalogSearch?keyword={q}",
+    "Walmart": "https://www.walmart.com/search?q={q}",
+    "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st={q}",
+}
 
 BASE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -42,6 +51,10 @@ input,select{font:inherit;width:100%;padding:10px;border:1px solid var(--line);b
 label{display:block;margin:10px 0 4px;font-size:14px;color:var(--muted)}.checks label{display:flex;gap:8px;align-items:center;color:var(--ink);margin:6px 0}
 .checks input{width:auto}form.inline{display:inline}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .off{opacity:.55}.pill{display:inline-block;margin-bottom:4px;font-size:12px;border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin-right:4px;white-space:nowrap}
+.quick a.q{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:12px 14px;margin:6px 0;border:1px solid var(--line);border-radius:12px;color:var(--ink)}
+.quick a.q.done{opacity:.45}.quick a.q.done b::before{content:"✓ ";color:var(--ok)}.quick .go{color:var(--accent);white-space:nowrap}
+.stores{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.stores a.q{display:inline-block;margin:0;padding:8px 12px}
+details summary{cursor:pointer;color:var(--accent);margin:4px 0}
 .flash{background:var(--card);border-left:4px solid var(--ok);padding:10px 12px;border-radius:8px;margin-bottom:10px}
 </style></head><body><main>
 {% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="flash">{{ m }}</div>{% endfor %}{% endwith %}
@@ -59,6 +72,34 @@ HOME = """<h1>Card Bot</h1>
 <div class="muted" style="margin-top:8px">{% for k, label in sources.items() %}<span class="pill {{ 'ok' if on[k] else 'muted' }}">{{ '●' if on[k] else '○' }} {{ label }}</span> {% endfor %}</div>
 {% for name, msg in bot.problems.items() %}<div class="warn muted" style="margin-top:6px">⚠ {{ name }}: {{ msg }}</div>{% endfor %}
 </div>
+
+{% if quick_pages or quick_searches %}
+<h2>Quick check <span class="muted" style="text-transform:none;letter-spacing:0">· tap each, you check by hand</span></h2>
+<div class="card quick">
+{% for p in quick_pages %}<a class="q" href="{{ p.url }}" target="_blank" rel="noopener" data-id="{{ p.url }}">
+<span style="min-width:0"><b>{{ p.name or p.store }}</b><div class="muted">{{ p.store }} · bot: {{ p.status }}</div></span><span class="go">Open ›</span></a>
+{% endfor %}
+{% if quick_searches %}<details {{ 'open' if not quick_pages }}><summary>Search the stores for your searches</summary>
+{% for w in quick_searches %}<div style="margin:10px 0 4px"><b>{{ w.name }}</b>{% if w.max_price %} <span class="muted">≤ ${{ '%g' % w.max_price }}</span>{% endif %}</div>
+<div class="stores">{% for store, link in w.links %}<a class="q" href="{{ link }}" target="_blank" rel="noopener" data-id="{{ link }}">{{ store }}</a>{% endfor %}</div>
+{% endfor %}</details>{% endif %}
+<div class="actions"><button class="plain" type="button" id="qreset">Clear ticks</button></div>
+</div>
+<script>
+(function(){
+  var KEY="quickcheck", HOUR=3600e3, done={};
+  try{done=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){}
+  var now=Date.now();
+  Object.keys(done).forEach(function(k){ if(now-done[k]>HOUR) delete done[k]; });
+  function paint(){ document.querySelectorAll(".quick a.q").forEach(function(a){ a.classList.toggle("done", !!done[a.dataset.id]); }); }
+  document.querySelectorAll(".quick a.q").forEach(function(a){
+    a.addEventListener("click", function(){ done[a.dataset.id]=Date.now(); localStorage.setItem(KEY, JSON.stringify(done)); paint(); });
+  });
+  document.getElementById("qreset").addEventListener("click", function(){ done={}; localStorage.removeItem(KEY); paint(); });
+  paint();
+})();
+</script>
+{% endif %}
 
 <h2>Searches</h2>
 {% for w in bot.config.watches %}<a href="{{ url_for('edit_watch', i=loop.index0) }}" class="card" style="display:block;color:inherit">
@@ -208,7 +249,21 @@ def create_app(bot: Bot, password: str) -> Flask:
             nxt = bot.next_page_check(p)
             when = "soon" if not nxt or nxt <= time.time() else f"in {max(1, int((nxt - time.time()) // 60))} min"
             info.append(f"{status} · every {bot.page_every(p):g} min · next {when}")
-        return page(HOME, alerts=alerts, last_run=_ago(bot.last_run), page_info=info)
+        from .runner import store_of
+
+        quick_pages = [
+            {"url": p.url, "name": p.name, "store": store_of(p.url),
+             "status": bot.page_status.get(p.url, "not checked yet")}
+            for p in bot.config.product_pages if p.enabled
+        ]
+        quick_searches = [
+            {"name": w.name, "max_price": w.max_price,
+             "links": [(store, url.format(q=quote_plus(w.query))) for store, url in STORE_SEARCH.items()]}
+            for w in bot.config.watches
+            if w.enabled and w.query.strip() != "*" and set(w.sources) - {"facebook_email"}
+        ]
+        return page(HOME, alerts=alerts, last_run=_ago(bot.last_run), page_info=info,
+                    quick_pages=quick_pages, quick_searches=quick_searches)
 
     def done(message: str):
         from flask import flash
