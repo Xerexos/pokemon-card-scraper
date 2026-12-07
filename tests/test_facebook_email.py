@@ -116,3 +116,22 @@ def test_bot_alerts_on_new_post(tmp_path):
     box[2] = make_email("Brock posted in Pokémon TCG Deals", "Selling ETB $55", msg_id="<new@x>")
     bot.run_once()
     assert sent == [("<new@x>", "new", "FB")]
+
+
+def test_from_query_for_several_senders():
+    from pokemon_card_scraper.monitor.sources.facebook_email import from_query
+    assert from_query(["a.com"]) == 'FROM "a.com"'
+    assert from_query(["a.com", "b.com", "c.com"]) == 'OR FROM "a.com" (OR FROM "b.com" (FROM "c.com"))'
+
+
+def test_store_restock_email():
+    msg = make_email("It's back! Pokémon Prismatic Evolutions Booster Bundle",
+                     "Good news! An item you wanted is back in stock.\n"
+                     "Pokémon Trading Card Game: Scarlet & Violet Prismatic Evolutions Booster Bundle $26.99\n"
+                     "https://www.target.com/p/pokemon-prismatic-evolutions-booster-bundle/-/A-93954446\n"
+                     "https://www.target.com/unsubscribe?x=1\n")
+    msg.replace_header("From", "Target <guest@em.target.com>")
+    item = parse_message(msg, "store_email")
+    assert item.source == "store_email" and item.seller == "target.com"
+    assert item.price == 26.99 and item.url.endswith("A-93954446")
+    assert matches(item, Watch(name="w", query="prismatic", require=["prismatic", "booster bundle"]))

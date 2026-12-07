@@ -18,6 +18,8 @@ def describe(listing: Listing, reason: str, watch: str) -> tuple[str, str]:
     if listing.source == "facebook_email":
         where = f"Facebook group {listing.seller}" if listing.seller else "Facebook group"
         body = f"{listing.title}\n{price} · {where}"
+    elif listing.source == "store_email":
+        body = f"{listing.title}\n{price} · email from {listing.seller or 'store'}"
     else:
         body = f"{listing.title}\n{price} · {listing.source}" + (f" · seller {listing.seller}" if listing.seller else "")
     return title, body
@@ -31,15 +33,23 @@ class Notifier:
 
     def send(self, listing: Listing, reason: str, watch: str) -> None:
         title, body = describe(listing, reason, watch)
-        print(f"\n🔔 {title}\n{body}\n{listing.url}", flush=True)
+        self.send_text(title, body, listing.url, listing.image)
+
+    def send_text(self, title: str, body: str, url: str | None = None, image: str | None = None,
+                  tag: str = "rotating_light") -> None:
+        print(f"\n🔔 {title}\n{body}" + (f"\n{url}" if url else ""), flush=True)
         if self.discord_webhook:
-            embed = {"title": title[:256], "description": body[:4000], "url": listing.url, "color": 0xFFCB05}
-            if listing.image:
-                embed["thumbnail"] = {"url": listing.image}
+            embed = {"title": title[:256], "description": body[:4000], "color": 0xFFCB05}
+            if url:
+                embed["url"] = url
+            if image:
+                embed["thumbnail"] = {"url": image}
             self._post(self.discord_webhook, json={"embeds": [embed]})
         if self.ntfy_url:
-            self._post(self.ntfy_url, data=body.encode("utf-8"),
-                       headers={"Title": title.encode("utf-8"), "Click": listing.url, "Tags": "rotating_light"})
+            headers = {"Title": title.encode("utf-8"), "Tags": tag}
+            if url:
+                headers["Click"] = url
+            self._post(self.ntfy_url, data=body.encode("utf-8"), headers=headers)
 
     @staticmethod
     def _post(url: str, **kwargs) -> None:

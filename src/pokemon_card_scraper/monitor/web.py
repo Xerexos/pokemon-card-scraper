@@ -19,7 +19,8 @@ from .config import ProductPage, Watch
 from .models import Listing
 from .runner import Bot
 
-SOURCES = {"ebay": "eBay", "bestbuy": "Best Buy", "shopify": "Card shops", "facebook_email": "Facebook groups"}
+SOURCES = {"ebay": "eBay", "bestbuy": "Best Buy", "shopify": "Card shops", "facebook_email": "Facebook groups",
+           "store_email": "Store restock emails"}
 
 BASE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -69,6 +70,7 @@ HOME = """<h1>Card Bot</h1>
 <h2>Product pages (restock watch)</h2>
 {% for p in bot.config.product_pages %}<div class="card"><div class="row"><div style="min-width:0">
 <b class="{{ '' if p.enabled else 'off' }}">{{ p.name or 'Product' }}</b>{% if p.max_price %} <span class="muted">≤ ${{ '%g' % p.max_price }}</span>{% endif %}
+<div class="muted">{{ page_info[loop.index0] }}</div>
 <div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><a href="{{ p.url }}">{{ p.url }}</a></div></div>
 <form method="post" action="{{ url_for('delete_page', i=loop.index0) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">✕</button></form></div></div>
 {% endfor %}
@@ -76,6 +78,8 @@ HOME = """<h1>Card Bot</h1>
 <label>Name</label><input name="name" placeholder="Walmart – Surging Sparks bundle">
 <label>Product page link</label><input name="url" type="url" required placeholder="https://www.walmart.com/ip/...">
 <label>Max price (optional)</label><input name="max_price" inputmode="decimal">
+<label>Check every (minutes, optional)</label><input name="every" inputmode="decimal" placeholder="Target/Costco: 45 (minimum 30)">
+<div class="muted">Read-only: the bot never adds to cart or checks out. Tip: also tap the store's own “Notify me” button, and turn on Store restock emails.</div>
 <div class="actions"><button>Add page</button></div></form>
 
 <h2>Card shops (Shopify)</h2>
@@ -198,7 +202,13 @@ def create_app(bot: Bot, password: str) -> Flask:
         alerts = bot.state.recent_alerts(30)
         for a in alerts:
             a["when"] = _ago(a["ts"])
-        return page(HOME, alerts=alerts, last_run=_ago(bot.last_run))
+        info = []
+        for p in bot.config.product_pages:
+            status = bot.page_status.get(p.url, "not checked yet")
+            nxt = bot.next_page_check(p)
+            when = "soon" if not nxt or nxt <= time.time() else f"in {max(1, int((nxt - time.time()) // 60))} min"
+            info.append(f"{status} · every {bot.page_every(p):g} min · next {when}")
+        return page(HOME, alerts=alerts, last_run=_ago(bot.last_run), page_info=info)
 
     def done(message: str):
         from flask import flash
@@ -251,7 +261,8 @@ def create_app(bot: Bot, password: str) -> Flask:
         with bot.edit_lock:
             bot.config.product_pages = [*bot.config.product_pages, ProductPage(
                 url=url, name=request.form.get("name", "").strip() or None,
-                max_price=_price(request.form.get("max_price", "")))]
+                max_price=_price(request.form.get("max_price", "")),
+                every_minutes=_price(request.form.get("every", "")))]
             bot.save()
         return done("Page added. Tip: if alerts never come, the site may be blocking the bot (see the ⚠ notes).")
 

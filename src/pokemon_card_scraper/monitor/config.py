@@ -20,7 +20,7 @@ class Watch:
     require: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
     max_price: float | None = None
-    sources: list[str] = field(default_factory=lambda: ["ebay", "bestbuy", "shopify", "facebook_email"])
+    sources: list[str] = field(default_factory=lambda: ["ebay", "bestbuy", "shopify", "facebook_email", "store_email"])
     enabled: bool = True
 
 
@@ -30,6 +30,7 @@ class ProductPage:
     name: str | None = None
     max_price: float | None = None
     enabled: bool = True
+    every_minutes: float | None = None  # blank: the store's default (Target/Costco 45 min)
 
 
 @dataclass
@@ -39,12 +40,14 @@ class Config:
     shopify_stores: list[str]
     interval_minutes: float = 10
     state_file: str = "state.db"
-    request_gap_seconds: float = 5
+    request_gap_seconds: float = 3
+    request_gap_max_seconds: float = 8
     respect_robots_txt: bool = True
     alerts: dict[str, Any] = field(default_factory=dict)
     ebay: dict[str, Any] = field(default_factory=dict)
     bestbuy: dict[str, Any] = field(default_factory=dict)
     facebook_email: dict[str, Any] = field(default_factory=dict)
+    store_email: dict[str, Any] = field(default_factory=dict)
     paused: bool = False
     watches_file: str = "watches.yaml"
 

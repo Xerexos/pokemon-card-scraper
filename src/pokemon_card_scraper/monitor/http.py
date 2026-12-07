@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import time
 import urllib.robotparser
 from urllib.parse import urlsplit
@@ -16,19 +17,22 @@ BLOCK_MARKERS = ("captcha", "px-captcha", "access denied", "are you a robot", "v
 
 
 class PoliteSession:
-    def __init__(self, min_gap: float = 5.0, timeout: float = 20.0, check_robots: bool = True) -> None:
+    def __init__(self, min_gap: float = 5.0, timeout: float = 20.0, check_robots: bool = True,
+                 max_gap: float | None = None) -> None:
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"})
         self.min_gap = min_gap
+        self.max_gap = max(max_gap if max_gap is not None else min_gap, min_gap)
         self.timeout = timeout
         self.check_robots = check_robots
         self._last: dict[str, float] = {}
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
 
     def _wait(self, host: str) -> None:
+        wanted = random.uniform(self.min_gap, self.max_gap)  # spread requests out, never bunch them
         gap = time.monotonic() - self._last.get(host, 0.0)
-        if gap < self.min_gap:
-            time.sleep(self.min_gap - gap)
+        if gap < wanted:
+            time.sleep(wanted - gap)
         self._last[host] = time.monotonic()
 
     def allowed(self, url: str) -> bool:

@@ -1,7 +1,8 @@
 # Copy to config.yaml and edit. ${NAMES} come from your environment or the .env file.
 
 interval_minutes: 10        # how often to check everything
-request_gap_seconds: 5      # minimum pause between two requests to the same website
+request_gap_seconds: 3      # random pause between two requests to the same website:
+request_gap_max_seconds: 8  #   somewhere between these two numbers
 respect_robots_txt: true
 state_file: state.db
 
@@ -27,6 +28,12 @@ facebook_email:
   lookback_days: 2
   # group_names: ["Pokemon TCG Deals"]   # optional: only these groups
 
+# Store "back in stock" emails. Tap "Notify me when it's back" on a Target, Costco, etc.
+# product page; when the store emails you, the bot alerts you like any other source.
+# Uses the same inbox login as facebook_email. Add `store_email` to a search's sources.
+store_email:
+  senders: [target.com, costco.com, walmart.com, bestbuy.com, pokemoncenter.com, gamestop.com]
+
 # Card distributors and hobby shops that run on Shopify. The bot reads each store's
 # public catalogue (https://store/products.json). Put in your own stores' addresses.
 shopify_stores:
@@ -41,7 +48,7 @@ watches:
     require: [prismatic, elite trainer box]
     exclude: [empty, "box only", "no packs", sleeves, "code card", proxy, custom]
     max_price: 90
-    sources: [ebay, bestbuy, shopify]
+    sources: [ebay, bestbuy, shopify, store_email]
 
   - name: Surging Sparks Booster Box
     query: surging sparks booster box
@@ -66,9 +73,12 @@ watches:
 
 # Single product pages to watch for restocks (Target, Walmart, Costco, Pokémon Center,
 # GameStop, distributors...). Test a page first: pokemon-card-scraper check-page URL
+# Target and Costco pages are checked every 45 min by default (never faster than 30),
+# each at a slightly different time. Keep it to a handful of items per store.
 product_pages:
   # - name: Target - Prismatic Evolutions ETB
   #   url: https://www.target.com/p/...
   #   max_price: 60
+  #   every_minutes: 60
   # - name: Walmart - Surging Sparks Booster Bundle
   #   url: https://www.walmart.com/ip/...

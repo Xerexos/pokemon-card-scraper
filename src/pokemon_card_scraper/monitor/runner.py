@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import imaplib
 import logging
+import random
 import threading
 import time
 import unicodedata
+from urllib.parse import urlsplit
 
 import requests
 
@@ -18,7 +20,30 @@ from .sources import BestBuySource, EbaySource, FacebookEmailSource, ProductPage
 from .state import State
 
 log = logging.getLogger(__name__)
-BLOCK_BACKOFF = 30 * 60  # skip a source for 30 minutes after it blocks us
+BLOCK_BACKOFF = 30 * 60  # first pause after a source blocks us; triples each time, up to a day
+MAX_BACKOFF = 24 * 3600
+# Stores with heavy bot protection: checked slowly, paused longer when they push back.
+SLOW_STORES = {"target.com": 45, "costco.com": 45, "walmart.com": 30}
+SLOW_STORE_MIN = 30  # minutes; never check these more often
+DEFAULT_STORE_SENDERS = ["target.com", "costco.com", "walmart.com", "bestbuy.com", "pokemoncenter.com", "gamestop.com"]
+
+
+def friendly_error(exc: Exception) -> str:
+    """A short reason for the phone app; the full error stays in the logs."""
+    if isinstance(exc, requests.Timeout):
+        return "timed out"
+    if isinstance(exc, requests.ConnectionError):
+        return "couldn't connect (check the server's internet or VPN)"
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        return f"the site answered HTTP {exc.response.status_code}"
+    if isinstance(exc, imaplib.IMAP4.error):
+        return f"email login or search failed: {str(exc)[:80]}"
+    return str(exc)[:120]
+
+
+def store_of(url: str) -> str:
+    host = urlsplit(url).netloc.lower().removeprefix("www.")
+    return ".".join(host.split(".")[-2:])
 
 
 def normalize(text: str) -> str:
@@ -47,12 +72,13 @@ class Bot:
     def __init__(self, config: Config, state: State | None = None, notifier: Notifier | None = None,
                  http: PoliteSession | None = None) -> None:
         self.config = config
-        self.http = http or PoliteSession(min_gap=config.request_gap_seconds, check_robots=config.respect_robots_txt)
+        self.http = http or PoliteSession(min_gap=config.request_gap_seconds, max_gap=config.request_gap_max_seconds,
+                                          check_robots=config.respect_robots_txt)
         self.state = state or State(config.state_file)
         alerts = config.alerts or {}
         self.notifier = notifier or Notifier(alerts.get("discord_webhook"), alerts.get("ntfy_topic"),
                                              alerts.get("ntfy_server") or "https://ntfy.sh")
-        self.sources: dict[str, list] = {"ebay": [], "bestbuy": [], "shopify": [], "facebook_email": []}
+        self.sources: dict[str, list] = {"ebay": [], "bestbuy": [], "shopify": [], "facebook_email": [], "store_email": []}
         if config.ebay.get("client_id") and config.ebay.get("client_secret"):
             self.sources["ebay"].append(EbaySource(self.http, config.ebay["client_id"], config.ebay["client_secret"]))
         else:
@@ -71,10 +97,21 @@ class Bot:
                 lookback_days=int(fb.get("lookback_days") or 2),
                 group_names=fb.get("group_names") or [],
             ))
+            store = config.store_email or {}
+            if store.get("enabled", True):
+                self.sources["store_email"].append(FacebookEmailSource(
+                    fb.get("imap_host") or "imap.gmail.com", fb["username"], fb["password"],
+                    folder=fb.get("folder") or "INBOX", name="store_email",
+                    from_contains=store.get("senders") or DEFAULT_STORE_SENDERS,
+                    lookback_days=int(fb.get("lookback_days") or 2),
+                ))
         else:
-            log.info("Facebook email reader is off: set EMAIL_USERNAME and EMAIL_APP_PASSWORD to turn it on")
+            log.info("Email reader is off: set EMAIL_USERNAME and EMAIL_APP_PASSWORD to turn it on")
         self.pages = ProductPageSource(self.http)
         self._blocked_until: dict[str, float] = {}
+        self._block_count: dict[str, int] = {}
+        self._next_page_check: dict[str, float] = {}
+        self.page_status: dict[str, str] = {}  # url → last result, shown in the phone app
         self.problems: dict[str, str] = {}  # source → last error, shown in the phone app
         self.last_run: float | None = None
         self.last_alerts = 0
@@ -112,20 +149,31 @@ class Bot:
         try:
             result = call()
             self.problems.pop(name, None)
+            self._block_count.pop(name, None)
             return result
         except Blocked as exc:
-            log.warning("%s blocked us (%s); pausing it for %d min", name, exc, BLOCK_BACKOFF // 60)
-            self._blocked_until[name] = time.time() + BLOCK_BACKOFF
-            self.problems[name] = f"blocked: {exc}"
+            count = self._block_count.get(name, 0) + 1
+            self._block_count[name] = count
+            base = 2 * BLOCK_BACKOFF if name in SLOW_STORES else BLOCK_BACKOFF
+            pause = min(MAX_BACKOFF, base * 3 ** (count - 1))
+            self._blocked_until[name] = time.time() + pause
+            hours = f"{pause / 3600:g} h" if pause >= 3600 else f"{pause // 60:g} min"
+            log.warning("%s blocked us (%s); pausing it for %s", name, exc, hours)
+            self.problems[name] = f"blocked ({exc}); paused for {hours}"
+            send_text = getattr(self.notifier, "send_text", None)
+            if send_text:
+                send_text(f"{name} is blocking the bot", f"{exc}. Paused {name} for {hours}. "
+                          "If this keeps happening, turn on the store's own \"Notify me\" emails instead.",
+                          tag="warning")
         except (requests.RequestException, OSError, imaplib.IMAP4.error, ValueError, KeyError) as exc:
             log.warning("%s failed: %s", name, exc)
-            self.problems[name] = str(exc)[:200]
+            self.problems[name] = friendly_error(exc)
         return None
 
     def run_once(self) -> int:
         sent = 0
         self.running = True
-        for source in self.sources["shopify"] + self.sources["facebook_email"]:
+        for source in self.sources["shopify"] + self.sources["facebook_email"] + self.sources["store_email"]:
             source.reset()
         for watch in [w for w in self.config.watches if w.enabled]:
             for kind in watch.sources:
@@ -150,11 +198,26 @@ class Bot:
                         log.info("%s on %s: first check, saved %d listings without alerting",
                                  watch.name, source.name, sum(matches(item, watch) for item in found))
         for page in [p for p in self.config.product_pages if p.enabled]:
-            listing = self._fetch(page.url, lambda: self.pages.check(page.url, page.name))
+            now = time.time()
+            if now < self._next_page_check.get(page.url, 0):
+                continue
+            store = store_of(page.url)
+            if now < self._blocked_until.get(store, 0):
+                continue
+            # next check: the page's schedule, varied ±20% so pages don't all line up
+            self._next_page_check[page.url] = now + self.page_every(page) * 60 * random.uniform(0.8, 1.2)
+            listing = self._fetch(store, lambda: self.pages.check(page.url, page.name))
             if listing is None:
-                if time.time() >= self._blocked_until.get(page.url, 0):
+                if store in self._block_count:
+                    self.page_status[page.url] = "store is blocking the bot"
+                elif store in self.problems:
+                    self.page_status[page.url] = "couldn't reach the store (see the ⚠ note above)"
+                else:
+                    self.page_status[page.url] = "couldn't read stock (page may need JavaScript)"
                     log.warning("could not read stock on %s (the page may need JavaScript)", page.url)
                 continue
+            price = f" · ${listing.price:,.2f}" if listing.price is not None else ""
+            self.page_status[page.url] = ("in stock" if listing.in_stock else "out of stock") + price
             if page.max_price is not None and listing.price is not None and listing.price > page.max_price:
                 self.state.update(listing)
                 continue
@@ -166,6 +229,15 @@ class Bot:
         self.last_run = time.time()
         self.last_alerts = sent
         return sent
+
+    def page_every(self, page) -> float:
+        """Minutes between checks of one product page."""
+        slow = SLOW_STORES.get(store_of(page.url))
+        every = page.every_minutes or slow or self.config.interval_minutes
+        return max(every, SLOW_STORE_MIN) if slow else max(every, self.config.interval_minutes)
+
+    def next_page_check(self, page) -> float | None:
+        return self._next_page_check.get(page.url)
 
     def run_forever(self, stop: threading.Event | None = None) -> None:
         stop = stop or threading.Event()

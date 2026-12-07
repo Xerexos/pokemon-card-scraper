@@ -58,6 +58,7 @@ for card in client.iter_cards("name:pikachu rarity:Promo", limit=10):
 | **Best Buy** | Official Products API: online availability and price | Free key from [developer.bestbuy.com](https://developer.bestbuy.com) |
 | **Distributors and card shops on Shopify** | Each store's public catalogue feed (`/products.json`) | The store's web address |
 | **Facebook groups** | Facebook's own notification emails for new group posts, read from your inbox (read-only). Nothing logs into Facebook. | Email notifications turned on, plus an email app password |
+| **Store restock emails** | The "back in stock" emails stores send after you tap **Notify me** on a product, read from your inbox | Same email login as Facebook groups |
 | **Target, Walmart, Costco, Pokémon Center, GameStop and other stores** | Product pages you choose: the bot reads the stock and price data the page publishes for search engines | The product page's URL |
 
 Alerts go to the console, a **Discord** channel (webhook) and/or your **phone** through the free [ntfy](https://ntfy.sh) app.
@@ -149,6 +150,7 @@ docker compose up -d --build
 ### Limits, plainly
 
 - **Facebook is read through email only.** The bot never logs into Facebook. It reads the post emails Facebook already sends you, so it only sees groups you're in and posts Facebook emails you about. Marketplace isn't covered: use its saved-search alerts in the Facebook app.
+- **Target and Costco, carefully.** Product pages on these stores are checked every 45 minutes by default and never more often than every 30. Each page runs on its own slightly varied schedule, with a random 3–8 second gap between requests. If a store blocks the bot, it pauses that whole store for 1 hour, then 3, then 9, up to 24, and sends you a notification. Keep it to a handful of items per store. Their terms of use don't allow automated access, so this is at your own risk. The most reliable option is still the store's own **Notify me when it's back** button combined with **Store restock emails** above.
 - **Big retailers protect their sites from bots.** Costco and Target especially may block plain requests, or only fill in stock with JavaScript. When a site blocks the bot, it logs the reason, pauses that site for 30 minutes and keeps checking everything else. It doesn't try to get around bot protection. Best Buy and eBay are reliable because they have official APIs. For the others, check the page with `check-page` first.
 - **Be polite.** The bot identifies itself, follows `robots.txt`, and waits at least `request_gap_seconds` between requests to the same site. Keep `interval_minutes` at 5 or more: checking faster gets you blocked and doesn't help much.
 - This bot only alerts you. It doesn't add items to a cart or buy anything.

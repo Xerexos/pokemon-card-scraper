@@ -1,4 +1,8 @@
-"""Facebook group posts, read from the notification emails Facebook sends you.
+"""Facebook group posts and store restock emails, read from your inbox.
+
+Facebook: the notification emails Facebook sends for new group posts.
+Stores: the "back in stock" emails Target, Costco and others send after you tap
+"Notify me" on a product page.
 
 Nothing here touches Facebook. The bot reads your own inbox over IMAP, read-only: emails
 are not marked as read, moved or deleted. Turn on email notifications for "All posts" in
@@ -8,6 +12,7 @@ each group you want to follow.
 from __future__ import annotations
 
 import email
+import email.utils
 import html
 import imaplib
 import re
@@ -27,17 +32,17 @@ BOILERPLATE = ("unsubscribe", "notification settings", "this message was sent to
 
 
 class FacebookEmailSource:
-    name = "facebook_email"
-
     def __init__(self, host: str, username: str, password: str, *, folder: str = "INBOX",
-                 from_contains: str = "facebookmail.com", lookback_days: int = 2,
+                 from_contains: str | list[str] = "facebookmail.com", lookback_days: int = 2,
+                 name: str = "facebook_email",
                  group_names: list[str] | None = None,
                  connect: Callable[[str], Any] = imaplib.IMAP4_SSL) -> None:
         self.host = host
         self.username = username
         self.password = password
         self.folder = folder
-        self.from_contains = from_contains
+        self.senders = [from_contains] if isinstance(from_contains, str) else list(from_contains)
+        self.name = name
         self.lookback_days = lookback_days
         self.group_names = [g.lower() for g in group_names or []]
         self.connect = connect
@@ -58,7 +63,7 @@ class FacebookEmailSource:
         try:
             conn.login(self.username, self.password)
             conn.select(self.folder, readonly=True)
-            _, data = conn.uid("SEARCH", None, f'(SINCE {since} FROM "{self.from_contains}")')
+            _, data = conn.uid("SEARCH", None, f"(SINCE {since} {from_query(self.senders)})")
             uids = [int(u) for u in (data[0] or b"").split() if int(u) > self._last_uid]
             out = []
             for uid in uids:
@@ -67,7 +72,7 @@ class FacebookEmailSource:
                 if raw is None:
                     continue
                 msg = email.message_from_bytes(raw, policy=default_policy)
-                listing = parse_message(msg)
+                listing = parse_message(msg, self.name)
                 if listing and self._wanted_group(listing):
                     out.append(listing)
             if uids:
@@ -86,7 +91,15 @@ class FacebookEmailSource:
         return any(g in where for g in self.group_names)
 
 
-def parse_message(msg: EmailMessage) -> Listing | None:
+def from_query(senders: list[str]) -> str:
+    """IMAP search for mail from any of the senders: OR FROM "a" (OR FROM "b" FROM "c")."""
+    query = f'FROM "{senders[-1]}"'
+    for sender in reversed(senders[:-1]):
+        query = f'OR FROM "{sender}" ({query})'
+    return query
+
+
+def parse_message(msg: EmailMessage, source: str = "facebook_email") -> Listing | None:
     subject = str(msg.get("Subject", "")).strip()
     msg_id = str(msg.get("Message-ID", "")).strip() or subject
     body = _body_text(msg)
@@ -96,16 +109,22 @@ def parse_message(msg: EmailMessage) -> Listing | None:
     text = [ln for ln in lines if ln and not URL.fullmatch(ln) and not any(b in ln.lower() for b in BOILERPLATE)]
     post = " ".join(text)[:500]
     urls = URL.findall(body)
-    link = next((u for u in urls if "/groups/" in u), None) or next((u for u in urls if "facebook.com" in u), "")
+    if source == "facebook_email":
+        link = next((u for u in urls if "/groups/" in u), None) or next((u for u in urls if "facebook.com" in u), "")
+        seller = _group_name(subject)
+    else:
+        sender = email.utils.parseaddr(str(msg.get("From", "")))[1]
+        seller = ".".join(sender.rsplit("@", 1)[-1].split(".")[-2:]) if "@" in sender else None
+        link = next((u for u in urls if seller and seller in u and "unsubscribe" not in u.lower()), urls[0] if urls else "")
     price = PRICE.search(post) or PRICE.search(subject)
     return Listing(
-        source="facebook_email",
+        source=source,
         id=msg_id,
         title=f"{subject} — {post}" if post else subject,
         url=link,
         price=float(price.group(1).replace(",", "")) if price else None,
         in_stock=True,
-        seller=_group_name(subject),
+        seller=seller,
     )
 
 

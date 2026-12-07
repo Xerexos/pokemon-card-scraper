@@ -123,6 +123,8 @@ def test_bot_product_page(tmp_path):
     stock = iter([False, True])
     bot.pages.check = lambda url, name: listing(source="page:t", id=url, in_stock=next(stock))
     bot.run_once()
+    bot.run_once()  # not due yet: the page has its own schedule
+    bot._next_page_check.clear()
     bot.run_once()
     assert out.sent == [("https://t/p/1", "restock")]
 
@@ -134,10 +136,52 @@ def test_config_load(tmp_path, monkeypatch):
         "watches:\n  - name: a\n    query: b\n", encoding="utf-8")
     conf = cfg.load(tmp_path / "c.yaml")
     assert conf.bestbuy["api_key"] == "abc" and conf.ebay["client_id"] is None
-    assert conf.watches[0].sources == ["ebay", "bestbuy", "shopify", "facebook_email"]
+    assert conf.watches[0].sources == ["ebay", "bestbuy", "shopify", "facebook_email", "store_email"]
 
 
 def test_state_file_env_override(tmp_path, monkeypatch):
     monkeypatch.setenv("STATE_FILE", "/data/state/state.db")
     (tmp_path / "c.yaml").write_text("state_file: other.db\n", encoding="utf-8")
     assert cfg.load(tmp_path / "c.yaml").state_file == "/data/state/state.db"
+
+
+def test_slow_store_schedule_and_backoff(tmp_path, monkeypatch):
+    from pokemon_card_scraper.monitor import runner
+
+    pages = [ProductPage(url="https://www.target.com/p/a/-/A-1"),
+             ProductPage(url="https://www.target.com/p/b/-/A-2", every_minutes=5),
+             ProductPage(url="https://www.costco.com/x.product.1.html", every_minutes=60),
+             ProductPage(url="https://shop.test/p/1")]
+    conf = Config(watches=[], product_pages=pages, shopify_stores=[], state_file=str(tmp_path / "s.db"))
+    msgs = []
+
+    class Note:
+        def send(self, *a):
+            pass
+
+        def send_text(self, title, body, url=None, image=None, tag=""):
+            msgs.append(title)
+
+    bot = Bot(conf, notifier=Note())
+    assert [bot.page_every(p) for p in pages] == [45, 30, 60, 10]
+
+    calls = []
+
+    def blocked(url, name):
+        calls.append(url)
+        raise Blocked("HTTP 403")
+
+    bot.pages.check = blocked
+    bot.run_once()
+    # first Target page blocked → the second Target page is skipped this round
+    assert calls == ["https://www.target.com/p/a/-/A-1", "https://www.costco.com/x.product.1.html", "https://shop.test/p/1"]
+    assert msgs[0] == "target.com is blocking the bot"
+    first = bot._blocked_until["target.com"] - runner.time.time()
+    assert 3500 < first <= 3600  # slow stores start at 1 hour
+
+    bot._blocked_until.clear()
+    bot._next_page_check.clear()
+    bot.run_once()
+    second = bot._blocked_until["target.com"] - runner.time.time()
+    assert 3 * 3600 - 100 < second <= 3 * 3600  # then 3 hours
+    assert "paused for 3 h" in bot.problems["target.com"]
