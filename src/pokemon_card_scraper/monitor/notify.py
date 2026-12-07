@@ -15,7 +15,11 @@ LABELS = {"new": "New listing", "in stock": "In stock", "restock": "Back in stoc
 def describe(listing: Listing, reason: str, watch: str) -> tuple[str, str]:
     price = f"${listing.price:,.2f}" if listing.price is not None else "price unknown"
     title = f"{LABELS.get(reason, reason)}: {watch}"
-    body = f"{listing.title}\n{price} · {listing.source}" + (f" · seller {listing.seller}" if listing.seller else "")
+    if listing.source == "facebook_email":
+        where = f"Facebook group {listing.seller}" if listing.seller else "Facebook group"
+        body = f"{listing.title}\n{price} · {where}"
+    else:
+        body = f"{listing.title}\n{price} · {listing.source}" + (f" · seller {listing.seller}" if listing.seller else "")
     return title, body
 
 

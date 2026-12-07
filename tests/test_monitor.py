@@ -134,7 +134,7 @@ def test_config_load(tmp_path, monkeypatch):
         "watches:\n  - name: a\n    query: b\n", encoding="utf-8")
     conf = cfg.load(tmp_path / "c.yaml")
     assert conf.bestbuy["api_key"] == "abc" and conf.ebay["client_id"] is None
-    assert conf.watches[0].sources == ["ebay", "bestbuy", "shopify"]
+    assert conf.watches[0].sources == ["ebay", "bestbuy", "shopify", "facebook_email"]
 
 
 def test_state_file_env_override(tmp_path, monkeypatch):

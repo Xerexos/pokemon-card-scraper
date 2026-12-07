@@ -17,6 +17,16 @@ ebay:                       # free keys: https://developer.ebay.com (Production 
 bestbuy:                    # free key: https://developer.bestbuy.com
   api_key: ${BESTBUY_API_KEY}
 
+# Facebook group posts, read from Facebook's notification emails (nothing logs into Facebook).
+# In each group: bell icon → All posts. In Facebook Settings → Notifications → Groups, turn on Email.
+# Gmail: use an App Password (Google Account → Security → 2-Step Verification → App passwords).
+facebook_email:
+  imap_host: imap.gmail.com      # Outlook: outlook.office365.com, Yahoo: imap.mail.yahoo.com
+  username: ${EMAIL_USERNAME}
+  password: ${EMAIL_APP_PASSWORD}
+  lookback_days: 2
+  # group_names: ["Pokemon TCG Deals"]   # optional: only these groups
+
 # Card distributors and hobby shops that run on Shopify. The bot reads each store's
 # public catalogue (https://store/products.json). Put in your own stores' addresses.
 shopify_stores:
@@ -39,6 +49,20 @@ watches:
     exclude: [empty, case, "booster bundle"]
     max_price: 180
     sources: [ebay, shopify]
+
+  # Every post in your Facebook groups that mentions an ETB at $70 or less.
+  # Group posts are short and use slang, so keep `require` loose.
+  - name: Facebook ETB deals
+    query: etb
+    require: [etb]
+    exclude: [wtb, "looking for", iso]   # skip "want to buy" posts
+    max_price: 70
+    sources: [facebook_email]
+
+  # Or read out every new group post: query "*" matches everything.
+  # - name: All Facebook group posts
+  #   query: "*"
+  #   sources: [facebook_email]
 
 # Single product pages to watch for restocks (Target, Walmart, Costco, Pokémon Center,
 # GameStop, distributors...). Test a page first: pokemon-card-scraper check-page URL

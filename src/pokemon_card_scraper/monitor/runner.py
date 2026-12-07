@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import imaplib
 import logging
 import time
 import unicodedata
@@ -12,7 +13,7 @@ from .config import Config, Watch
 from .http import PoliteSession
 from .models import Blocked, Listing
 from .notify import Notifier
-from .sources import BestBuySource, EbaySource, ProductPageSource, ShopifySource
+from .sources import BestBuySource, EbaySource, FacebookEmailSource, ProductPageSource, ShopifySource
 from .state import State
 
 log = logging.getLogger(__name__)
@@ -26,7 +27,12 @@ def normalize(text: str) -> str:
 
 def matches(listing: Listing, watch: Watch) -> bool:
     title = normalize(listing.title)
-    required = watch.require or watch.query.split()
+    if watch.require:
+        required = watch.require
+    elif watch.query.strip() == "*":
+        required = []  # match everything
+    else:
+        required = watch.query.split()
     if not all(normalize(word) in title for word in required):
         return False
     if any(normalize(word) in title for word in watch.exclude):
@@ -45,7 +51,7 @@ class Bot:
         alerts = config.alerts or {}
         self.notifier = notifier or Notifier(alerts.get("discord_webhook"), alerts.get("ntfy_topic"),
                                              alerts.get("ntfy_server") or "https://ntfy.sh")
-        self.sources: dict[str, list] = {"ebay": [], "bestbuy": [], "shopify": []}
+        self.sources: dict[str, list] = {"ebay": [], "bestbuy": [], "shopify": [], "facebook_email": []}
         if config.ebay.get("client_id") and config.ebay.get("client_secret"):
             self.sources["ebay"].append(EbaySource(self.http, config.ebay["client_id"], config.ebay["client_secret"]))
         else:
@@ -55,6 +61,17 @@ class Bot:
         else:
             log.info("Best Buy is off: set BESTBUY_API_KEY to turn it on")
         self.sources["shopify"] = [ShopifySource(self.http, url) for url in config.shopify_stores]
+        fb = config.facebook_email or {}
+        if fb.get("username") and fb.get("password"):
+            self.sources["facebook_email"].append(FacebookEmailSource(
+                fb.get("imap_host") or "imap.gmail.com", fb["username"], fb["password"],
+                folder=fb.get("folder") or "INBOX",
+                from_contains=fb.get("from_contains") or "facebookmail.com",
+                lookback_days=int(fb.get("lookback_days") or 2),
+                group_names=fb.get("group_names") or [],
+            ))
+        else:
+            log.info("Facebook email reader is off: set EMAIL_USERNAME and EMAIL_APP_PASSWORD to turn it on")
         self.pages = ProductPageSource(self.http)
         self._blocked_until: dict[str, float] = {}
 
@@ -66,14 +83,14 @@ class Bot:
         except Blocked as exc:
             log.warning("%s blocked us (%s); pausing it for %d min", name, exc, BLOCK_BACKOFF // 60)
             self._blocked_until[name] = time.time() + BLOCK_BACKOFF
-        except (requests.RequestException, ValueError, KeyError) as exc:
+        except (requests.RequestException, OSError, imaplib.IMAP4.error, ValueError, KeyError) as exc:
             log.warning("%s failed: %s", name, exc)
         return None
 
     def run_once(self) -> int:
         sent = 0
-        for store in self.sources["shopify"]:
-            store.reset()
+        for source in self.sources["shopify"] + self.sources["facebook_email"]:
+            source.reset()
         for watch in self.config.watches:
             for kind in watch.sources:
                 for source in self.sources.get(kind, []):

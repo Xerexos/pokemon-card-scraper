@@ -20,7 +20,7 @@ class Watch:
     require: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
     max_price: float | None = None
-    sources: list[str] = field(default_factory=lambda: ["ebay", "bestbuy", "shopify"])
+    sources: list[str] = field(default_factory=lambda: ["ebay", "bestbuy", "shopify", "facebook_email"])
 
 
 @dataclass
@@ -42,6 +42,7 @@ class Config:
     alerts: dict[str, Any] = field(default_factory=dict)
     ebay: dict[str, Any] = field(default_factory=dict)
     bestbuy: dict[str, Any] = field(default_factory=dict)
+    facebook_email: dict[str, Any] = field(default_factory=dict)
 
 
 def load_dotenv(path: Path) -> None:
