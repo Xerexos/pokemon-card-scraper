@@ -234,3 +234,9 @@ def test_waiting_room_detected_from_redirect():
     http.session.get = lambda url, **kw: Resp()
     with pytest.raises(WaitingRoom):
         http.get("https://www.pokemoncenter.com/product/1")
+
+
+def test_config_values_with_yaml_characters(tmp_path, monkeypatch):
+    monkeypatch.setenv("EMAIL_APP_PASSWORD", 'ab: "c" #d')
+    (tmp_path / "c.yaml").write_text("facebook_email:\n  password: ${EMAIL_APP_PASSWORD}\n", encoding="utf-8")
+    assert cfg.load(tmp_path / "c.yaml").facebook_email["password"] == 'ab: "c" #d'

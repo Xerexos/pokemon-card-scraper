@@ -62,11 +62,24 @@ def load_dotenv(path: Path) -> None:
             os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+def _fill_vars(node: Any) -> Any:
+    """Replace ${NAME} after parsing, so values with ':' '#' or quotes can't break the YAML."""
+    if isinstance(node, dict):
+        return {k: _fill_vars(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_fill_vars(v) for v in node]
+    if isinstance(node, str):
+        whole = VAR.fullmatch(node.strip())
+        if whole:
+            return os.environ.get(whole.group(1)) or None
+        return VAR.sub(lambda m: os.environ.get(m.group(1), ""), node)
+    return node
+
+
 def load(path: str | Path) -> Config:
     path = Path(path)
     load_dotenv(path.parent / ".env")
-    text = VAR.sub(lambda m: os.environ.get(m.group(1), ""), path.read_text(encoding="utf-8"))
-    raw = yaml.safe_load(text) or {}
+    raw = _fill_vars(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
     watches = [Watch(**w) for w in raw.pop("watches", []) or []]
     pages = [ProductPage(**p) for p in raw.pop("product_pages", []) or []]
     stores = raw.pop("shopify_stores", []) or []

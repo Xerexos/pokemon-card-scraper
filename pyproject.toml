@@ -15,6 +15,7 @@ dev = ["pytest>=8"]
 
 [project.scripts]
 pokemon-card-scraper = "pokemon_card_scraper.cli:main"
+cardbot = "pokemon_card_scraper.desktop:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

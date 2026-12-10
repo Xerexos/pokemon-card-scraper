@@ -141,6 +141,7 @@ HOME = """<h1>Card Bot</h1>
 {% else %}<div class="card muted">No alerts yet.</div>{% endfor %}
 
 <h2>Settings</h2>
+{% if has_setup %}<a class="card" style="display:block" href="{{ url_for('setup') }}">Change Discord, email &amp; keys ›</a>{% endif %}
 <form method="post" action="{{ url_for('settings') }}" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label>Check every (minutes)</label><input name="interval" inputmode="decimal" value="{{ bot.config.interval_minutes|round(1) }}">
 <div class="checks"><label><input type="checkbox" name="paused" {{ 'checked' if bot.config.paused }}> Pause the bot</label></div>
@@ -203,7 +204,7 @@ def _secret_key(state_dir: Path) -> bytes:
     return path.read_bytes()
 
 
-def create_app(bot: Bot, password: str) -> Flask:
+def create_app(bot: Bot, password: str, extend=None) -> Flask:
     app = Flask(__name__)
     app.secret_key = _secret_key(Path(bot.config.state_file).resolve().parent)
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=90 * 86400)
@@ -211,12 +212,12 @@ def create_app(bot: Bot, password: str) -> Flask:
 
     def page(body: str, **ctx) -> str:
         ctx.setdefault("csrf", session.get("csrf", ""))
-        ctx.update(bot=bot, sources=SOURCES, on=bot.enabled_sources)
+        ctx.update(bot=bot, sources=SOURCES, on=bot.enabled_sources, has_setup="setup" in app.view_functions)
         return render_template_string(BASE, body=render_template_string(body, **ctx))
 
     @app.before_request
     def guard():
-        if request.endpoint in ("login", "manifest", "icon", "static"):
+        if request.endpoint in ("login", "manifest", "icon", "static", "setup_status"):
             return None
         if not session.get("ok"):
             return redirect(url_for("login"))
@@ -382,6 +383,13 @@ def create_app(bot: Bot, password: str) -> Flask:
                                   url=request.host_url, price=None, in_stock=True), "new", "Test")
         return done("Test alert sent. Check Discord or the ntfy app.")
 
+    add_icon_routes(app)
+    if extend:
+        extend(app)  # e.g. the Windows app's setup wizard
+    return app
+
+
+def add_icon_routes(app: Flask) -> None:
     @app.get("/manifest.webmanifest")
     def manifest():
         return {"name": "Card Bot", "short_name": "Card Bot", "start_url": "/", "display": "standalone",
@@ -392,7 +400,9 @@ def create_app(bot: Bot, password: str) -> Flask:
     def icon():
         return ICON, 200, {"Content-Type": "image/svg+xml", "Cache-Control": "max-age=86400"}
 
-    return app
+
+def secret_key(state_dir: Path) -> bytes:
+    return _secret_key(state_dir)
 
 
 def serve(bot: Bot, host: str = "0.0.0.0", port: int = 8080) -> None:

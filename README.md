@@ -6,7 +6,20 @@ It also includes a **watch bot**. The bot checks stores and marketplaces for the
 
 Click **Use this template** on GitHub to start your own copy.
 
-## Setup
+## Windows: the easy way (no coding)
+
+1. **Download `CardBot.exe`**: on GitHub open **Releases** and download `CardBot.exe` from the newest one. (Or **Actions** → the newest green *windows-app* run → **CardBot-windows**.)
+2. **Double-click it.** Windows may show "Windows protected your PC", because the app isn't signed by a company. Click **More info → Run anyway**.
+3. **Follow the setup page** that opens in your browser:
+   - **Discord:** how to make a webhook for your alerts channel, with a test-message button.
+   - **Email:** Gmail, Outlook, Yahoo or iCloud, with the steps to make an app password and a test button. This is used for Facebook group posts and store restock emails.
+   - **Phone notifications:** optional, through the free ntfy app.
+   - **Your first search and a dashboard password.** Tick **Start Card Bot when Windows starts** so it runs on its own.
+4. Done. Your dashboard opens. If Windows asks whether to allow Card Bot on the network, choose **Allow** (private networks) so your phone can reach it.
+
+Keep the black **Card Bot** window open; you can minimize it. Closing it stops Card Bot. To change Discord, email or keys later, open the dashboard → **Settings → Change Discord, email & keys**. Your settings are saved in `%APPDATA%\CardBot`.
+
+## Setup (for coders)
 
 ```bash
 python -m venv .venv
