@@ -147,6 +147,8 @@ something shows up.</p>
 <p>Add your first search. You can add more, and change this one, from the dashboard.</p>
 <label>Product</label><input name="search_name" placeholder="Prismatic Evolutions Elite Trainer Box">
 <label>Most you'd pay ($)</label><input name="search_price" inputmode="decimal" placeholder="60">
+<div class="checks"><label><input type="checkbox" name="presets" {{ 'checked' if first_run }}> Also add the recommended searches for
+30th Celebration and Flowing Fists, with fair max prices</label></div>
 </section>
 
 <section class="card step">
@@ -292,6 +294,25 @@ def _system() -> str:
 def autostart_label() -> str | None:
     return {"windows": "Start Card Bot when Windows starts",
             "mac": "Start Card Bot when you log in to your Mac (it runs in the background)"}.get(_system())
+
+
+def add_presets(home: Path) -> int:
+    from dataclasses import asdict
+
+    from .monitor.config import Watch
+    from .monitor.presets import missing_from
+
+    path = home / "data" / "watches.yaml"
+    data = {"interval_minutes": 10, "paused": False, "watches": [], "product_pages": [], "shopify_stores": []}
+    if path.exists():
+        data.update(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+    current = [Watch(**w) for w in data.get("watches") or []]
+    new = missing_from(current)
+    data["watches"] = [asdict(w) for w in current + new]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Managed by the phone app.\n" + yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+                    encoding="utf-8")
+    return len(new)
 
 
 def startup_file() -> Path | None:
@@ -516,6 +537,8 @@ def add_setup_routes(app: Flask, home: Path, on_finish: Callable[[], None], port
             config_path.write_text(CONFIG_TEMPLATE, encoding="utf-8")
         if f.get("search_name", "").strip():
             add_first_search(home, f["search_name"].strip(), _price(f.get("search_price", "")))
+        if "presets" in f:
+            add_presets(home)
         set_autostart("autostart" in f)
 
         session.update(ok=True, csrf=secrets.token_urlsafe(24))  # signed in on the dashboard after the restart

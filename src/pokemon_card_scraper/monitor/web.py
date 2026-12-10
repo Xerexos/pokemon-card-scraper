@@ -109,7 +109,9 @@ HOME = """<h1>Card Bot</h1>
 <div class="row"><b class="{{ '' if w.enabled else 'off' }}">{{ w.name }}</b><span class="muted" style="white-space:nowrap">{{ ('≤ $%g' % w.max_price) if w.max_price else '' }}{{ '' if w.enabled else ' · off' }}</span></div>
 <div class="muted">{{ w.query }} · {{ w.sources|map('extract', sources)|join(', ') }}</div></a>
 {% else %}<div class="card muted">No searches yet.</div>{% endfor %}
-<a class="btn" href="{{ url_for('edit_watch', i='new') }}">+ Add search</a>
+<div class="actions"><a class="btn" href="{{ url_for('edit_watch', i='new') }}">+ Add search</a>
+{% if presets_missing %}<form method="post" action="{{ url_for('add_presets') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+<button class="plain">Add {{ presets_missing }} recommended search{{ 'es' if presets_missing != 1 }} ({{ presets_updated }})</button></form>{% endif %}</div>
 
 <h2>Product pages (restock watch)</h2>
 {% for p in bot.config.product_pages %}<div class="card"><div class="row"><div style="min-width:0">
@@ -157,7 +159,7 @@ EDIT = """<p><a href="{{ url_for('home') }}">‹ Back</a></p><h1>{{ 'New search'
 <label>Name</label><input name="name" required value="{{ w.name }}" placeholder="Prismatic Evolutions ETB">
 <label>Search words</label><input name="query" required value="{{ w.query }}" placeholder="prismatic evolutions elite trainer box">
 <div class="muted">Use * on Facebook groups to get every post.</div>
-<label>Title must contain (comma separated; blank = every search word)</label><input name="require" value="{{ w.require|join(', ') }}" placeholder="prismatic, elite trainer box">
+<label>Title must contain (comma separated; blank = every search word; a|b = either)</label><input name="require" value="{{ w.require|join(', ') }}" placeholder="prismatic, elite trainer box">
 <label>Skip if title contains (comma separated)</label><input name="exclude" value="{{ w.exclude|join(', ') }}" placeholder="empty, wtb, iso, code card">
 <label>Max price ($)</label><input name="max_price" inputmode="decimal" value="{{ '%g' % w.max_price if w.max_price else '' }}">
 <label>Where to look</label><div class="checks">{% for k, label in sources.items() %}
@@ -270,8 +272,23 @@ def create_app(bot: Bot, password: str, extend=None) -> Flask:
             for w in bot.config.watches
             if w.enabled and w.query.strip() != "*" and set(w.sources) - {"facebook_email"}
         ]
+        from .presets import UPDATED, missing_from
+
         return page(HOME, alerts=alerts, last_run=_ago(bot.last_run), page_info=info,
-                    quick_pages=quick_pages, quick_searches=quick_searches)
+                    quick_pages=quick_pages, quick_searches=quick_searches,
+                    presets_missing=len(missing_from(bot.config.watches)), presets_updated=UPDATED)
+
+    @app.post("/presets")
+    def add_presets():
+        from .presets import missing_from
+
+        with bot.edit_lock:
+            new = missing_from(bot.config.watches)
+            if new:
+                bot.config.watches = [*bot.config.watches, *new]
+                bot.save()
+        return done(f"Added {len(new)} recommended searches with max prices. Edit or turn any off below."
+                    if new else "You already have all the recommended searches.")
 
     def done(message: str):
         from flask import flash

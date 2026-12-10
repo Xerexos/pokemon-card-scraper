@@ -82,6 +82,11 @@ def normalize(text: str) -> str:
     return " ".join(text.lower().split())
 
 
+def _has(title: str, term: str) -> bool:
+    """term can list alternatives: "elite trainer box|etb" matches either."""
+    return any(normalize(alt) in title for alt in term.split("|") if alt.strip())
+
+
 def matches(listing: Listing, watch: Watch) -> bool:
     title = normalize(listing.title)
     if watch.require:
@@ -90,9 +95,9 @@ def matches(listing: Listing, watch: Watch) -> bool:
         required = []  # match everything
     else:
         required = watch.query.split()
-    if not all(normalize(word) in title for word in required):
+    if not all(_has(title, word) for word in required):
         return False
-    if any(normalize(word) in title for word in watch.exclude):
+    if any(_has(title, word) for word in watch.exclude):
         return False
     if watch.max_price is not None and listing.price is not None and listing.price > watch.max_price:
         return False
