@@ -114,3 +114,47 @@ def test_first_search_appends(tmp_path):
 def test_readable_password():
     pw = desktop.readable_password()
     assert re.fullmatch(r"[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}", pw) and not set(pw) & set("01loi")
+
+
+def test_mac_autostart_plist(tmp_path, monkeypatch):
+    import plistlib
+    monkeypatch.setattr(desktop, "_system", lambda: "mac")
+    monkeypatch.setattr(desktop.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setenv("CARDBOT_HOME", str(tmp_path / "home"))
+    assert "log in to your Mac" in desktop.autostart_label()
+    desktop.set_autostart(True)
+    plist = plistlib.loads((tmp_path / "Library" / "LaunchAgents" / "com.cardbot.app.plist").read_bytes())
+    assert plist["RunAtLoad"] and plist["ProgramArguments"][-1] == "--no-browser"
+    desktop.set_autostart(False)
+    assert not (tmp_path / "Library" / "LaunchAgents" / "com.cardbot.app.plist").exists()
+
+
+def test_windows_autostart_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(desktop, "_system", lambda: "windows")
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setattr(desktop.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(desktop.sys, "executable", r"C:\Program Files\Card Bot\CardBot.exe")
+    desktop.set_autostart(True)
+    data = desktop.startup_file().read_bytes()
+    assert data == b'@echo off\r\nstart "Card Bot" /min "C:\\Program Files\\Card Bot\\CardBot.exe" --no-browser\r\n'
+
+
+def test_quit_button(tmp_path):
+    from pokemon_card_scraper.monitor.config import Config
+    from pokemon_card_scraper.monitor.runner import Bot
+    from pokemon_card_scraper.monitor.web import create_app
+
+    conf = Config(watches=[], product_pages=[], shopify_stores=[], state_file=str(tmp_path / "data" / "s.db"),
+                  watches_file=str(tmp_path / "data" / "w.yaml"))
+    quits = []
+    app = create_app(Bot(conf), "password123", extend=lambda a: desktop.add_setup_routes(
+        a, tmp_path, lambda: None, 8080, on_quit=lambda: quits.append(1)))
+    app.config["TESTING"] = True
+    client = app.test_client()
+    assert client.post("/setup/quit").status_code == 302 and not quits  # not signed in
+    client.post("/login", data={"password": "password123"})
+    page = client.get("/").get_data(as_text=True)
+    assert "Quit Card Bot" in page and "Change Discord, email" in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    assert "Card Bot stopped" in client.post("/setup/quit", data={"csrf": csrf}).get_data(as_text=True)
+    assert quits == [1]

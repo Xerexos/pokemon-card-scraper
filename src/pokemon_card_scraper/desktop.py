@@ -1,8 +1,8 @@
 """Card Bot for Windows: a setup wizard in the browser, then the bot and its dashboard.
 
 Double-click CardBot.exe. The first time, a browser tab opens with the setup wizard.
-After that it starts the bot straight away. Keep the black window open; closing it stops
-Card Bot. Settings live in %APPDATA%\\CardBot (on Mac/Linux: ~/.cardbot).
+After that it starts the bot straight away. Keep the Card Bot window open; closing it stops
+Card Bot. Settings live in %APPDATA%\\CardBot (Mac: ~/Library/Application Support/CardBot).
 """
 
 from __future__ import annotations
@@ -154,7 +154,7 @@ something shows up.</p>
 <label>Dashboard password</label>
 <input name="web_password" value="{{ web_password }}" autocomplete="off">
 <p class="muted">You'll use this to open the dashboard on your phone. Write it down.</p>
-{% if is_windows %}<div class="checks"><label><input type="checkbox" name="autostart" {{ 'checked' if autostart }}> Start Card Bot when Windows starts</label></div>{% endif %}
+{% if autostart_label %}<div class="checks"><label><input type="checkbox" name="autostart" {{ 'checked' if autostart }}> {{ autostart_label }}</label></div>{% endif %}
 <details><summary>Advanced: eBay and Best Buy keys (optional)</summary>
 <p class="muted">Free keys make eBay and Best Buy searches work. Get them at
 <a href="https://developer.ebay.com" target="_blank" rel="noopener">developer.ebay.com</a> (Production keyset) and
@@ -201,7 +201,7 @@ something shows up.</p>
             {method:"POST", body:new FormData(document.getElementById("wizard"))})
         .then(function(r){ return r.json(); })
         .then(function(j){ out.className="result "+(j.ok?"ok":"bad"); out.textContent=(j.ok?"✓ ":"✗ ")+j.message; })
-        .catch(function(){ out.className="result bad"; out.textContent="✗ Couldn't reach Card Bot. Is the black window still open?"; })
+        .catch(function(){ out.className="result bad"; out.textContent="✗ Couldn't reach Card Bot. Is the Card Bot window still open?"; })
         .finally(function(){ b.disabled=false; });
     };
   });
@@ -212,12 +212,14 @@ something shows up.</p>
 
 DONE = """<h1>All set! 🎉</h1>
 <div class="card">
-<p>Card Bot is starting. It checks for your cards every 10 minutes while the black Card Bot window is open.</p>
+<p>Card Bot is starting. It checks for your cards every 10 minutes while it's running. To stop it, close the
+Card Bot window, or use <b>Quit Card Bot</b> at the bottom of the dashboard.</p>
 <p><b>Dashboard password:</b> <code style="font-size:18px">{{ password }}</code><br><span class="muted">Write it down.</span></p>
 <p><b>On your phone</b> (same Wi-Fi): open <a href="{{ phone_url }}">{{ phone_url }}</a>, sign in, then
 <i>Share → Add to Home Screen</i> (iPhone) or <i>⋮ → Add to Home screen</i> (Android).</p>
-<p class="muted">If Windows asks whether to allow Card Bot on the network, choose <b>Allow</b> for private networks,
-so your phone can reach it.</p>
+<p class="muted">{% if mac %}If your Mac asks whether to allow Card Bot to accept incoming connections, choose <b>Allow</b>,
+so your phone can reach it.{% else %}If Windows asks whether to allow Card Bot on the network, choose <b>Allow</b> for private networks,
+so your phone can reach it.{% endif %}</p>
 <p id="wait" class="muted">Opening your dashboard…</p>
 </div>
 <script>
@@ -236,6 +238,8 @@ def home_dir() -> Path:
         return Path(os.environ["CARDBOT_HOME"])
     if os.name == "nt":
         return Path(os.environ.get("APPDATA") or Path.home()) / "CardBot"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "CardBot"
     return Path.home() / ".cardbot"
 
 
@@ -278,24 +282,54 @@ def add_first_search(home: Path, name: str, max_price: float | None) -> None:
                     encoding="utf-8")
 
 
-def startup_file() -> Path:
-    return (Path(os.environ.get("APPDATA") or Path.home()) / "Microsoft" / "Windows" / "Start Menu"
-            / "Programs" / "Startup" / "Card Bot.cmd")
+MAC_AGENT = "com.cardbot.app"
+
+
+def _system() -> str:
+    return "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else "other"
+
+
+def autostart_label() -> str | None:
+    return {"windows": "Start Card Bot when Windows starts",
+            "mac": "Start Card Bot when you log in to your Mac (it runs in the background)"}.get(_system())
+
+
+def startup_file() -> Path | None:
+    system = _system()
+    if system == "windows":
+        return (Path(os.environ.get("APPDATA") or Path.home()) / "Microsoft" / "Windows" / "Start Menu"
+                / "Programs" / "Startup" / "Card Bot.cmd")
+    if system == "mac":
+        return Path.home() / "Library" / "LaunchAgents" / f"{MAC_AGENT}.plist"
+    return None
+
+
+def _start_command() -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--no-browser"]
+    return [sys.executable, "-m", "pokemon_card_scraper.desktop", "--no-browser"]
 
 
 def set_autostart(enabled: bool) -> None:
-    if os.name != "nt":
-        return
     path = startup_file()
+    if path is None:
+        return
     if not enabled:
         path.unlink(missing_ok=True)
         return
-    if getattr(sys, "frozen", False):
-        command = f'"{sys.executable}" --no-browser'
-    else:
-        command = f'"{sys.executable}" -m pokemon_card_scraper.desktop --no-browser'
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'@echo off\r\nstart "Card Bot" /min {command}\r\n', encoding="utf-8")
+    command = _start_command()
+    if _system() == "windows":
+        quoted = " ".join(f'"{part}"' if " " in part or part == command[0] else part for part in command)
+        # exact bytes: text mode on Windows would turn \r\n into \r\r\n
+        path.write_bytes(f'@echo off\r\nstart "Card Bot" /min {quoted}\r\n'.encode("utf-8"))
+    else:
+        import plistlib
+        log_file = str(home_dir() / "cardbot-background.log")
+        path.write_bytes(plistlib.dumps({
+            "Label": MAC_AGENT, "ProgramArguments": command, "RunAtLoad": True,
+            "StandardOutPath": log_file, "StandardErrorPath": log_file,
+        }))
 
 
 def readable_password() -> str:
@@ -378,7 +412,7 @@ def test_email(host: str, user: str, password: str, connect=imaplib.IMAP4_SSL) -
 
 
 def add_setup_routes(app: Flask, home: Path, on_finish: Callable[[], None], port: int,
-                     running: bool = True) -> None:
+                     running: bool = True, on_quit: Callable[[], None] | None = None) -> None:
     env_path = home / ".env"
 
     @app.get("/setup/status")
@@ -401,8 +435,8 @@ def add_setup_routes(app: Flask, home: Path, on_finish: Callable[[], None], port
         return render(SETUP, csrf=session["csrf"], error=error, have={k: bool(env.get(k)) for k in ENV_KEYS},
                       first_run=not env_path.exists(), providers=PROVIDERS, provider=_provider_for(host),
                       imap_host=host if _provider_for(host) == "other" else "", email=env.get("EMAIL_USERNAME", ""),
-                      topic=topic, web_password=password, is_windows=os.name == "nt",
-                      autostart=startup_file().exists() if os.name == "nt" else False)
+                      topic=topic, web_password=password, autostart_label=autostart_label(),
+                      autostart=bool(startup_file() and startup_file().exists()))
 
     def email_settings(f, env) -> tuple[str, str, str]:
         provider = f.get("provider", "gmail")
@@ -410,6 +444,15 @@ def add_setup_routes(app: Flask, home: Path, on_finish: Callable[[], None], port
         user = f.get("email", "").strip()
         password = f.get("app_password", "").replace(" ", "").strip() or env.get("EMAIL_APP_PASSWORD", "")
         return host, user, password
+
+    if on_quit:
+        @app.post("/setup/quit")
+        def setup_quit():
+            if not csrf_ok():
+                return redirect(url_for("home"))
+            on_quit()
+            return render("""<h1>Card Bot stopped</h1><div class="card"><p>Card Bot is no longer checking.
+            To start it again, open Card Bot on your computer.</p></div>""")
 
     @app.get("/setup")
     def setup():
@@ -478,7 +521,7 @@ def add_setup_routes(app: Flask, home: Path, on_finish: Callable[[], None], port
         session.update(ok=True, csrf=secrets.token_urlsafe(24))  # signed in on the dashboard after the restart
         session.permanent = True
         on_finish()
-        return render(DONE, password=web_password, phone_url=f"http://{lan_ip()}:{port}")
+        return render(DONE, password=web_password, phone_url=f"http://{lan_ip()}:{port}", mac=_system() == "mac")
 
 
 def create_setup_app(home: Path, on_finish: Callable[[], None], port: int) -> Flask:
@@ -556,6 +599,12 @@ def main(argv: list[str] | None = None) -> int:
         restart = threading.Event()
         holder: dict = {}
 
+        def on_quit() -> None:
+            def later():
+                time.sleep(1.0)
+                holder["server"].shutdown()
+            threading.Thread(target=later, daemon=True).start()
+
         def on_finish() -> None:
             def later():
                 time.sleep(1.0)  # let the "All set" page reach the browser first
@@ -569,7 +618,7 @@ def main(argv: list[str] | None = None) -> int:
             stop = threading.Event()
             threading.Thread(target=bot.run_forever, args=(stop,), name="bot", daemon=True).start()
             app = create_app(bot, env["WEB_PASSWORD"],
-                             extend=lambda a: add_setup_routes(a, home, on_finish, args.port))
+                             extend=lambda a: add_setup_routes(a, home, on_finish, args.port, on_quit=on_quit))
             host = "0.0.0.0"
         else:
             app = create_setup_app(home, on_finish, args.port)

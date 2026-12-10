@@ -148,6 +148,8 @@ HOME = """<h1>Card Bot</h1>
 <div class="actions"><button>Save</button></div></form>
 <div class="actions"><form method="post" action="{{ url_for('test_alert') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="plain">Send test alert</button></form>
 <form method="post" action="{{ url_for('test_alert') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="urgent" value="1"><button class="plain">Send urgent test</button></form>
+{% if 'setup_quit' in app_endpoints %}<form method="post" action="{{ url_for('setup_quit') }}" class="inline"
+ onsubmit="return confirm('Stop Card Bot? It won\'t check for cards until you open it again.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Quit Card Bot</button></form>{% endif %}
 <form method="post" action="{{ url_for('logout') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="plain">Sign out</button></form></div>"""
 
 EDIT = """<p><a href="{{ url_for('home') }}">‹ Back</a></p><h1>{{ 'New search' if new else w.name }}</h1>
@@ -212,7 +214,8 @@ def create_app(bot: Bot, password: str, extend=None) -> Flask:
 
     def page(body: str, **ctx) -> str:
         ctx.setdefault("csrf", session.get("csrf", ""))
-        ctx.update(bot=bot, sources=SOURCES, on=bot.enabled_sources, has_setup="setup" in app.view_functions)
+        ctx.update(bot=bot, sources=SOURCES, on=bot.enabled_sources, has_setup="setup" in app.view_functions,
+                   app_endpoints=set(app.view_functions))
         return render_template_string(BASE, body=render_template_string(body, **ctx))
 
     @app.before_request

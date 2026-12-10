@@ -1,0 +1,23 @@
+CARD BOT FOR MAC (Apple Silicon: M1 and newer)
+
+1. Move this "Card Bot" folder to your Applications folder (or anywhere you'll keep it).
+
+2. Double-click "Card Bot.command".
+   The first time, macOS says it can't check the app for malicious software,
+   because the app isn't signed by Apple. To allow it:
+     - Click "Done" (or "OK").
+     - Open System Settings > Privacy & Security.
+     - Scroll down to the message about "Card Bot.command" and click "Open Anyway".
+     - Confirm with your password or Touch ID, then click "Open Anyway" again.
+
+3. A Terminal window opens, and the setup page opens in your browser.
+   Follow the steps there to connect Discord, your email and your phone.
+
+Keep the Terminal window open (you can minimize it). Closing it stops Card Bot.
+If you ticked "Start Card Bot when you log in", it runs in the background after
+your next login instead; stop it with "Quit Card Bot" at the bottom of the dashboard.
+
+If your Mac asks whether Card Bot may accept incoming connections, click "Allow"
+so your phone can reach the dashboard.
+
+Your settings are saved in: ~/Library/Application Support/CardBot

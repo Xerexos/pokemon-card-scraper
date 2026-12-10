@@ -8,9 +8,9 @@ Click **Use this template** on GitHub to start your own copy.
 
 ## Windows: the easy way (no coding)
 
-1. **Download `CardBot.exe`**: on GitHub open **Actions** → **windows-app** → the newest run with a green ✓ → under **Artifacts**, click **CardBot-windows**. Unzip it to get `CardBot.exe`. If a release exists, you can also download it from **Releases**.
+1. **Download `CardBot.exe`**: on GitHub open **Actions** → **desktop-apps** → the newest run with a green ✓ → under **Artifacts**, click **CardBot-windows**. Unzip it to get `CardBot.exe`. If a release exists, you can also download it from **Releases**.
 
-   To make a release that anyone you share the repo with can download: **Releases → Draft a new release**, type a new tag such as `v0.3.0`, and click **Publish**. About five minutes later, GitHub builds the app and attaches `CardBot.exe` to that release by itself.
+   To make a release that anyone you share the repo with can download: **Releases → Draft a new release**, type a new tag such as `v0.3.0`, and click **Publish**. About ten minutes later, GitHub builds both apps and attaches `CardBot.exe` and `CardBot-mac.zip` to that release by itself.
 2. **Double-click it.** Windows may show "Windows protected your PC", because the app isn't signed by a company. Click **More info → Run anyway**.
 3. **Follow the setup page** that opens in your browser:
    - **Discord:** how to make a webhook for your alerts channel, with a test-message button.
@@ -19,7 +19,18 @@ Click **Use this template** on GitHub to start your own copy.
    - **Your first search and a dashboard password.** Tick **Start Card Bot when Windows starts** so it runs on its own.
 4. Done. Your dashboard opens. If Windows asks whether to allow Card Bot on the network, choose **Allow** (private networks) so your phone can reach it.
 
-Keep the black **Card Bot** window open; you can minimize it. Closing it stops Card Bot. To change Discord, email or keys later, open the dashboard → **Settings → Change Discord, email & keys**. Your settings are saved in `%APPDATA%\CardBot`.
+Keep the black **Card Bot** window open; you can minimize it. Closing it, or **Quit Card Bot** at the bottom of the dashboard, stops Card Bot. To change Discord, email or keys later, open the dashboard → **Settings → Change Discord, email & keys**. Your settings are saved in `%APPDATA%\CardBot`.
+
+## Mac: the easy way (no coding)
+
+For Macs with Apple Silicon (M1 and newer). On an Intel Mac, use the Docker or coder setup instead.
+
+1. **Download `CardBot-mac.zip`**: **Actions → desktop-apps →** newest green run **→ CardBot-mac** (or from **Releases**). Double-click to unzip; you get a **Card Bot** folder. Move it to **Applications**.
+2. **Double-click `Card Bot.command`** in that folder. The first time, macOS blocks it because the app isn't signed by Apple. Open **System Settings → Privacy & Security**, scroll down to the message about "Card Bot.command", click **Open Anyway** and confirm.
+3. A Terminal window opens, and the same **setup page** as on Windows opens in your browser (Discord, email, phone, first search, dashboard password). Tick **Start Card Bot when you log in to your Mac** to have it run in the background after each login.
+4. If your Mac asks whether Card Bot may accept incoming connections, click **Allow** so your phone can reach the dashboard.
+
+Keep the Terminal window open (you can minimize it); closing it stops Card Bot. When Card Bot runs in the background after login, stop it with **Quit Card Bot** at the bottom of the dashboard. Settings are saved in `~/Library/Application Support/CardBot`.
 
 ## Setup (for coders)
 
