@@ -19,6 +19,8 @@ Click **Use this template** on GitHub to start your own copy.
    - **Your first search and a dashboard password.** Tick **Start Card Bot when Windows starts** so it runs on its own.
 4. Done. Your dashboard opens. If Windows asks whether to allow Card Bot on the network, choose **Allow** (private networks) so your phone can reach it.
 
+**Updates:** when a newer release is published, the dashboard shows **Update available → Install**. One tap downloads it, checks it against GitHub's fingerprint, and restarts Card Bot; your settings and searches stay as they are. The app checks every 12 hours, or tap **Check now** under Settings. While this repository is private, the app needs a read-only GitHub token to see releases: in setup, open **Advanced: GitHub token for updates** and follow the steps there. Updates come only from published releases, so publish a new release (with a higher version number, like `v0.4.0`) whenever you want everyone to get the latest version.
+
 Keep the black **Card Bot** window open; you can minimize it. Closing it, or **Quit Card Bot** at the bottom of the dashboard, stops Card Bot. To change Discord, email or keys later, open the dashboard → **Settings → Change Discord, email & keys**. Your settings are saved in `%APPDATA%\CardBot`.
 
 ## Mac: the easy way (no coding)

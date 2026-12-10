@@ -32,7 +32,8 @@ from .monitor.web import BASE, add_icon_routes, create_app, secret_key
 log = logging.getLogger("cardbot")
 DEFAULT_PORT = 8080
 ENV_KEYS = ("WEB_PASSWORD", "DISCORD_WEBHOOK_URL", "DISCORD_URGENT_MENTION", "NTFY_TOPIC", "EMAIL_IMAP_HOST",
-            "EMAIL_USERNAME", "EMAIL_APP_PASSWORD", "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "BESTBUY_API_KEY")
+            "EMAIL_USERNAME", "EMAIL_APP_PASSWORD", "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "BESTBUY_API_KEY",
+            "UPDATE_GITHUB_TOKEN")
 
 PROVIDERS = {
     "gmail": ("Gmail", "imap.gmail.com", "https://myaccount.google.com/apppasswords",
@@ -165,6 +166,12 @@ something shows up.</p>
 <label>eBay Client Secret (Cert ID)</label><input name="ebay_secret" type="password" autocomplete="new-password" placeholder="{{ 'Saved ✓' if have.EBAY_CLIENT_SECRET else '' }}">
 <label>Best Buy API key</label><input name="bestbuy_key" autocomplete="off" placeholder="{{ 'Saved ✓' if have.BESTBUY_API_KEY else '' }}">
 </details>
+<details><summary>Advanced: GitHub token for updates (only if the Card Bot repository is private)</summary>
+<p class="muted">Card Bot updates itself from its GitHub releases. If that repository is private, it needs a read-only token:
+<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">create a fine-grained token</a>,
+choose <b>Only select repositories</b> → the Card Bot repository, set <b>Contents</b> to <b>Read-only</b>, and paste it here.</p>
+<label>GitHub token</label><input name="update_token" type="password" autocomplete="new-password" placeholder="{{ 'Saved ✓' if have.UPDATE_GITHUB_TOKEN else 'github_pat_…' }}">
+</details>
 </section>
 
 <div class="actions">
@@ -230,6 +237,22 @@ setTimeout(function poll(){
     .then(function(j){ if(j.running) location.href="/"; else setTimeout(poll, 1000); })
     .catch(function(){ setTimeout(poll, 1000); });
 }, 2500);
+</script>"""
+
+
+UPDATING = """<h1>Updating Card Bot</h1>
+<div class="card"><p>Downloading version {{ new }}. Card Bot restarts by itself; your settings and searches stay as they are.</p>
+<p id="msg" class="muted">This usually takes under a minute…</p></div>
+<script>
+var tries = 0;
+setTimeout(function poll(){
+  tries++;
+  fetch("/setup/status", {cache:"no-store"}).then(function(r){ return r.json(); })
+    .then(function(j){ if (j.version !== "{{ old }}") location.href = "/"; else setTimeout(poll, 2000); })
+    .catch(function(){ setTimeout(poll, 2000); });
+  if (tries === 60) document.getElementById("msg").textContent =
+    "This is taking a while. If the Card Bot window closed, open Card Bot again.";
+}, 3000);
 </script>"""
 
 
@@ -433,12 +456,36 @@ def test_email(host: str, user: str, password: str, connect=imaplib.IMAP4_SSL) -
 
 
 def add_setup_routes(app: Flask, home: Path, on_finish: Callable[[], None], port: int,
-                     running: bool = True, on_quit: Callable[[], None] | None = None) -> None:
+                     running: bool = True, on_quit: Callable[[], None] | None = None,
+                     updater=None, on_update_ready: Callable[[], None] | None = None) -> None:
+    from .updater import VERSION
+
     env_path = home / ".env"
+    app.config["UPDATER"] = updater
 
     @app.get("/setup/status")
     def setup_status():
-        return jsonify(running=running)  # the "All set" page waits for the real dashboard
+        # the "All set" and "Updating" pages wait for the real dashboard / the new version
+        return jsonify(running=running, version=VERSION)
+
+    if updater is not None and on_update_ready is not None:
+        @app.post("/setup/update")
+        def setup_update():
+            if not csrf_ok():
+                return redirect(url_for("home"))
+            if updater.available is None:
+                return redirect(url_for("home"))
+            updater.install_in_background(on_update_ready)
+            return render(UPDATING, old=VERSION, new=updater.available.version)
+
+        @app.post("/setup/update/check")
+        def setup_update_check():
+            from flask import flash
+            if csrf_ok():
+                found = updater.check()
+                flash(f"Version {found.version} is available." if found
+                      else updater.error or f"You have the newest version ({VERSION}).")
+            return redirect(url_for("home"))
 
     def render(body: str, **ctx) -> str:
         return render_template_string(BASE, body=render_template_string(body, **ctx))
@@ -522,7 +569,7 @@ def add_setup_routes(app: Flask, home: Path, on_finish: Callable[[], None], port
             env.pop("NTFY_TOPIC", None)
 
         for field, key in (("ebay_id", "EBAY_CLIENT_ID"), ("ebay_secret", "EBAY_CLIENT_SECRET"),
-                           ("bestbuy_key", "BESTBUY_API_KEY")):
+                           ("bestbuy_key", "BESTBUY_API_KEY"), ("update_token", "UPDATE_GITHUB_TOKEN")):
             if f.get(field, "").strip():
                 env[key] = f[field].strip()
 
@@ -613,6 +660,11 @@ def main(argv: list[str] | None = None) -> int:
     from .monitor import config as monitor_config
     from .monitor.runner import Bot
 
+    from .updater import Updater
+
+    updater = Updater()
+    updater.start_background_checks()
+
     applied: set[str] = set()
     first = True
     while True:
@@ -628,6 +680,10 @@ def main(argv: list[str] | None = None) -> int:
                 holder["server"].shutdown()
             threading.Thread(target=later, daemon=True).start()
 
+        def on_update_ready() -> None:
+            holder["update"] = True
+            holder["server"].shutdown()
+
         def on_finish() -> None:
             def later():
                 time.sleep(1.0)  # let the "All set" page reach the browser first
@@ -641,7 +697,8 @@ def main(argv: list[str] | None = None) -> int:
             stop = threading.Event()
             threading.Thread(target=bot.run_forever, args=(stop,), name="bot", daemon=True).start()
             app = create_app(bot, env["WEB_PASSWORD"],
-                             extend=lambda a: add_setup_routes(a, home, on_finish, args.port, on_quit=on_quit))
+                             extend=lambda a: add_setup_routes(a, home, on_finish, args.port, on_quit=on_quit,
+                                                               updater=updater, on_update_ready=on_update_ready))
             host = "0.0.0.0"
         else:
             app = create_setup_app(home, on_finish, args.port)
@@ -686,6 +743,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.selftest:
             print("selftest", "ok" if holder.get("selftest") else "FAILED")
             return 0 if holder.get("selftest") else 1
+        if holder.get("update"):
+            log.info("installing the update and restarting…")
+            updater.relaunch()  # Mac: replaces this process; Windows: a helper restarts us after we exit
+            return 0
         if not restart.is_set():
             return 0
         first = False

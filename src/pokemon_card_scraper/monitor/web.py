@@ -68,6 +68,11 @@ LOGIN = """<h1>Card Bot</h1><form method="post" class="card"><label>Password</la
 <div class="actions"><button>Sign in</button></div></form>"""
 
 HOME = """<h1>Card Bot</h1>
+{% if updater and updater.available %}<div class="card" style="border-color:var(--accent)"><div class="row"><div>
+<b>Update available: version {{ updater.available.version }}</b>
+<div class="muted">Takes about a minute. Your settings and searches stay as they are.</div></div>
+<form method="post" action="{{ url_for('setup_update') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Install</button></form></div>
+{% if updater.status == 'failed' %}<div class="warn muted" style="margin-top:6px">⚠ Last try failed: {{ updater.error }}</div>{% endif %}</div>{% endif %}
 <div class="card"><div class="row"><div>
 {% if bot.config.paused %}<b class="warn">Paused</b>{% elif bot.running %}<b class="ok">Checking now…</b>{% else %}<b class="ok">Watching</b>{% endif %}
 <div class="muted">Last check: {{ last_run }} · every {{ bot.config.interval_minutes|round(1) }} min</div></div>
@@ -144,6 +149,9 @@ HOME = """<h1>Card Bot</h1>
 
 <h2>Settings</h2>
 {% if has_setup %}<a class="card" style="display:block" href="{{ url_for('setup') }}">Change Discord, email &amp; keys ›</a>{% endif %}
+{% if updater and updater.can_update %}<div class="card"><div class="row"><div>Card Bot version {{ updater.current }}
+<div class="muted">{% if updater.available %}Version {{ updater.available.version }} is available (see the top of this page).{% elif updater.error %}{{ updater.error }}{% else %}Up to date. Checks every 12 hours.{% endif %}</div></div>
+<form method="post" action="{{ url_for('setup_update_check') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="plain">Check now</button></form></div></div>{% endif %}
 <form method="post" action="{{ url_for('settings') }}" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label>Check every (minutes)</label><input name="interval" inputmode="decimal" value="{{ bot.config.interval_minutes|round(1) }}">
 <div class="checks"><label><input type="checkbox" name="paused" {{ 'checked' if bot.config.paused }}> Pause the bot</label></div>
@@ -217,7 +225,7 @@ def create_app(bot: Bot, password: str, extend=None) -> Flask:
     def page(body: str, **ctx) -> str:
         ctx.setdefault("csrf", session.get("csrf", ""))
         ctx.update(bot=bot, sources=SOURCES, on=bot.enabled_sources, has_setup="setup" in app.view_functions,
-                   app_endpoints=set(app.view_functions))
+                   app_endpoints=set(app.view_functions), updater=app.config.get("UPDATER"))
         return render_template_string(BASE, body=render_template_string(body, **ctx))
 
     @app.before_request

@@ -22,7 +22,7 @@ def test_first_run_only_shows_setup(tmp_path):
     assert client.get("/").headers["Location"].endswith("/setup")
     page = client.get("/setup").get_data(as_text=True)
     assert "Card Bot setup" in page and "Copy Webhook URL" in page
-    assert client.get("/setup/status").json == {"running": False}
+    assert client.get("/setup/status").json["running"] is False
 
 
 def test_finish_writes_settings(tmp_path, monkeypatch):
