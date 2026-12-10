@@ -8,7 +8,9 @@ Click **Use this template** on GitHub to start your own copy.
 
 ## Windows: the easy way (no coding)
 
-1. **Download `CardBot.exe`**: on GitHub open **Releases** and download `CardBot.exe` from the newest one. (Or **Actions** → the newest green *windows-app* run → **CardBot-windows**.)
+1. **Download `CardBot.exe`**: on GitHub open **Actions** → **windows-app** → the newest run with a green ✓ → under **Artifacts**, click **CardBot-windows**. Unzip it to get `CardBot.exe`. If a release exists, you can also download it from **Releases**.
+
+   To make a release that anyone you share the repo with can download: **Releases → Draft a new release**, type a new tag such as `v0.3.0`, and click **Publish**. About five minutes later, GitHub builds the app and attaches `CardBot.exe` to that release by itself.
 2. **Double-click it.** Windows may show "Windows protected your PC", because the app isn't signed by a company. Click **More info → Run anyway**.
 3. **Follow the setup page** that opens in your browser:
    - **Discord:** how to make a webhook for your alerts channel, with a test-message button.
