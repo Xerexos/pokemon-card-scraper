@@ -20,5 +20,9 @@ class Listing:
         return f"{self.source}:{self.id}"
 
 
+class WaitingRoom(Exception):
+    """The store put us in a virtual waiting room (queue). Usually means a drop is live."""
+
+
 class Blocked(Exception):
     """The site refused us (bot protection, rate limit or robots.txt)."""

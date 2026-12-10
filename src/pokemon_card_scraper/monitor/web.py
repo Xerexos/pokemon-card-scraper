@@ -29,6 +29,8 @@ STORE_SEARCH = {
     "Costco": "https://www.costco.com/CatalogSearch?keyword={q}",
     "Walmart": "https://www.walmart.com/search?q={q}",
     "Best Buy": "https://www.bestbuy.com/site/searchpage.jsp?st={q}",
+    # Search results limited to pokemoncenter.com (its own search link format isn't confirmed)
+    "Pokémon Center": "https://www.google.com/search?q=site%3Apokemoncenter.com+{q}",
 }
 
 BASE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -119,7 +121,7 @@ HOME = """<h1>Card Bot</h1>
 <label>Name</label><input name="name" placeholder="Walmart – Surging Sparks bundle">
 <label>Product page link</label><input name="url" type="url" required placeholder="https://www.walmart.com/ip/...">
 <label>Max price (optional)</label><input name="max_price" inputmode="decimal">
-<label>Check every (minutes, optional)</label><input name="every" inputmode="decimal" placeholder="Target/Costco: 45 (minimum 30)">
+<label>Check every (minutes, optional)</label><input name="every" inputmode="decimal" placeholder="Target/Costco/Pokémon Center: 45 (min 30)">
 <div class="muted">Read-only: the bot never adds to cart or checks out. Tip: also tap the store's own “Notify me” button, and turn on Store restock emails.</div>
 <div class="actions"><button>Add page</button></div></form>
 

@@ -185,3 +185,51 @@ def test_slow_store_schedule_and_backoff(tmp_path, monkeypatch):
     second = bot._blocked_until["target.com"] - runner.time.time()
     assert 3 * 3600 - 100 < second <= 3 * 3600  # then 3 hours
     assert "paused for 3 h" in bot.problems["target.com"]
+
+
+def test_pokemon_center_slow_and_waiting_room(tmp_path):
+    from pokemon_card_scraper.monitor.models import WaitingRoom
+
+    page = ProductPage(url="https://www.pokemoncenter.com/product/191-85953/surging-sparks-pc-etb", name="PC ETB")
+    conf = Config(watches=[], product_pages=[page], shopify_stores=[], state_file=str(tmp_path / "s.db"))
+    msgs = []
+
+    class Note:
+        def send(self, *a):
+            pass
+
+        def send_text(self, title, body, url=None, image=None, tag="", urgent=False):
+            msgs.append((title, urgent))
+
+    bot = Bot(conf, notifier=Note())
+    assert bot.page_every(page) == 45
+
+    def queue(url, name):
+        raise WaitingRoom("pokemoncenter.com has its waiting room up")
+
+    bot.pages.check = queue
+    bot.run_once()
+    assert msgs == [("🚨 pokemoncenter.com waiting room is up", True)]
+    assert bot.page_status[page.url] == "waiting room is up (a drop may be live)"
+    assert "pokemoncenter.com" not in bot._blocked_until  # not treated as a block
+
+    bot._next_page_check.clear()
+    bot.run_once()
+    assert len(msgs) == 1  # no repeat within the hour
+
+
+def test_waiting_room_detected_from_redirect():
+    import pytest
+    from pokemon_card_scraper.monitor.http import PoliteSession
+    from pokemon_card_scraper.monitor.models import WaitingRoom
+
+    class Resp:
+        url = "https://pokemon.queue-it.net/?c=pokemon&e=drop"
+        status_code = 200
+        headers = {"Content-Type": "text/html"}
+        text = "<html>You are now in line</html>"
+
+    http = PoliteSession(min_gap=0, check_robots=False)
+    http.session.get = lambda url, **kw: Resp()
+    with pytest.raises(WaitingRoom):
+        http.get("https://www.pokemoncenter.com/product/1")

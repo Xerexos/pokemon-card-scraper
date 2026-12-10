@@ -116,6 +116,7 @@ def test_quick_check_list(tmp_path):
     assert "Off" not in page.split("<h2>Searches</h2>")[0]  # disabled pages left out
     assert "https://www.target.com/s?searchTerm=prismatic+evolutions+etb" in page
     assert "https://www.costco.com/CatalogSearch?keyword=prismatic+evolutions+etb" in page
+    assert "https://www.google.com/search?q=site%3Apokemoncenter.com+prismatic+evolutions+etb" in page
     assert "All FB posts" not in page.split("<h2>Searches</h2>")[0]  # Facebook-only searches skipped
     assert "FB only" not in page.split("<h2>Searches</h2>")[0]
 

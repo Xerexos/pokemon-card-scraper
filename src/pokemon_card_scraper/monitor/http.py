@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from .models import Blocked
+from .models import Blocked, WaitingRoom
 
 USER_AGENT = "pokemon-card-scraper/0.2 (stock watcher)"
 BLOCK_STATUSES = {401, 403, 429, 503}
@@ -60,6 +60,10 @@ class PoliteSession:
             self._wait(host)
         kwargs.setdefault("timeout", self.timeout)
         resp = self.session.get(url, **kwargs)
+        if "queue-it" in resp.url.lower() or (
+            "text/html" in resp.headers.get("Content-Type", "") and "queue-it" in resp.text[:20000].lower()
+        ):
+            raise WaitingRoom(f"{host} has its waiting room up")
         if resp.status_code in BLOCK_STATUSES:
             raise Blocked(f"{host} answered HTTP {resp.status_code}")
         if "text/html" in resp.headers.get("Content-Type", ""):

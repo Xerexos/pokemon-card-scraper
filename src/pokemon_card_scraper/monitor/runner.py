@@ -14,7 +14,7 @@ import requests
 
 from .config import Config, Watch
 from .http import PoliteSession
-from .models import Blocked, Listing
+from .models import Blocked, Listing, WaitingRoom
 from .notify import Notifier
 from .sources import BestBuySource, EbaySource, FacebookEmailSource, ProductPageSource, ShopifySource
 from .state import State
@@ -23,7 +23,8 @@ log = logging.getLogger(__name__)
 BLOCK_BACKOFF = 30 * 60  # first pause after a source blocks us; triples each time, up to a day
 MAX_BACKOFF = 24 * 3600
 # Stores with heavy bot protection: checked slowly, paused longer when they push back.
-SLOW_STORES = {"target.com": 45, "costco.com": 45, "walmart.com": 30}
+SLOW_STORES = {"target.com": 45, "costco.com": 45, "pokemoncenter.com": 45, "walmart.com": 30}
+WAITING_ROOM_REPEAT = 60 * 60  # tell you about a waiting room at most once an hour per store
 SLOW_STORE_MIN = 30  # minutes; never check these more often
 DEFAULT_STORE_SENDERS = ["target.com", "costco.com", "walmart.com", "bestbuy.com", "pokemoncenter.com", "gamestop.com"]
 
@@ -39,6 +40,13 @@ def friendly_error(exc: Exception) -> str:
     if isinstance(exc, imaplib.IMAP4.error):
         return f"email login or search failed: {str(exc)[:80]}"
     return str(exc)[:120]
+
+
+def _store_link(name: str) -> str | None:
+    """Link for an alert: "pokemoncenter.com" → its homepage, "shopify:shop.com" → https://shop.com."""
+    if name.startswith("shopify:"):
+        return "https://" + name.split(":", 1)[1]
+    return f"https://www.{name}" if "." in name and ":" not in name else None
 
 
 def store_of(url: str) -> str:
@@ -112,6 +120,7 @@ class Bot:
         self.pages = ProductPageSource(self.http)
         self._blocked_until: dict[str, float] = {}
         self._block_count: dict[str, int] = {}
+        self._waiting_room_seen: dict[str, float] = {}
         self._next_page_check: dict[str, float] = {}
         self.page_status: dict[str, str] = {}  # url → last result, shown in the phone app
         self.problems: dict[str, str] = {}  # source → last error, shown in the phone app
@@ -153,6 +162,17 @@ class Bot:
             self.problems.pop(name, None)
             self._block_count.pop(name, None)
             return result
+        except WaitingRoom as exc:
+            now = time.time()
+            self.problems[name] = "waiting room is up (a drop may be live)"
+            if now - self._waiting_room_seen.get(name, 0) > WAITING_ROOM_REPEAT:
+                self._waiting_room_seen[name] = now
+                send_text = getattr(self.notifier, "send_text", None)
+                if send_text:
+                    send_text(f"🚨 {name} waiting room is up",
+                              f"{exc}. A drop may be live: open the store now and join the queue.",
+                              url=_store_link(name), tag="rotating_light", urgent=True)
+            return None
         except Blocked as exc:
             count = self._block_count.get(name, 0) + 1
             self._block_count[name] = count
@@ -210,7 +230,9 @@ class Bot:
             self._next_page_check[page.url] = now + self.page_every(page) * 60 * random.uniform(0.8, 1.2)
             listing = self._fetch(store, lambda: self.pages.check(page.url, page.name))
             if listing is None:
-                if store in self._block_count:
+                if self.problems.get(store, "").startswith("waiting room"):
+                    self.page_status[page.url] = "waiting room is up (a drop may be live)"
+                elif store in self._block_count:
                     self.page_status[page.url] = "store is blocking the bot"
                 elif store in self.problems:
                     self.page_status[page.url] = "couldn't reach the store (see the ⚠ note above)"
