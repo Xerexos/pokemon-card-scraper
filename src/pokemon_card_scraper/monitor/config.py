@@ -49,6 +49,7 @@ class Config:
     facebook_email: dict[str, Any] = field(default_factory=dict)
     store_email: dict[str, Any] = field(default_factory=dict)
     paused: bool = False
+    all_store_restocks: bool = False  # alert on every store restock email, not just ones matching a search
     watches_file: str = "watches.yaml"
 
 
@@ -102,12 +103,14 @@ def load_watches(conf: Config) -> None:
     conf.shopify_stores = list(data.get("shopify_stores") or [])
     conf.interval_minutes = float(data.get("interval_minutes", conf.interval_minutes))
     conf.paused = bool(data.get("paused", False))
+    conf.all_store_restocks = bool(data.get("all_store_restocks", conf.all_store_restocks))
 
 
 def save_watches(conf: Config) -> None:
     data = {
         "interval_minutes": conf.interval_minutes,
         "paused": conf.paused,
+        "all_store_restocks": conf.all_store_restocks,
         "watches": [asdict(w) for w in conf.watches],
         "product_pages": [asdict(p) for p in conf.product_pages],
         "shopify_stores": conf.shopify_stores,

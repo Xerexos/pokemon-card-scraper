@@ -154,7 +154,9 @@ HOME = """<h1>Card Bot</h1>
 <form method="post" action="{{ url_for('setup_update_check') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="plain">Check now</button></form></div></div>{% endif %}
 <form method="post" action="{{ url_for('settings') }}" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
 <label>Check every (minutes)</label><input name="interval" inputmode="decimal" value="{{ bot.config.interval_minutes|round(1) }}">
-<div class="checks"><label><input type="checkbox" name="paused" {{ 'checked' if bot.config.paused }}> Pause the bot</label></div>
+<div class="checks"><label><input type="checkbox" name="paused" {{ 'checked' if bot.config.paused }}> Pause the bot</label>
+<label><input type="checkbox" name="all_store_restocks" {{ 'checked' if bot.config.all_store_restocks }}> Alert me about every store restock email, even if it doesn't match a search</label></div>
+{% if not on.store_email %}<div class="muted">Store restock emails need your email connected{% if has_setup %} (Change Discord, email &amp; keys){% endif %}.</div>{% endif %}
 <div class="actions"><button>Save</button></div></form>
 <div class="actions"><form method="post" action="{{ url_for('test_alert') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="plain">Send test alert</button></form>
 <form method="post" action="{{ url_for('test_alert') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="urgent" value="1"><button class="plain">Send urgent test</button></form>
@@ -392,6 +394,7 @@ def create_app(bot: Bot, password: str, extend=None) -> Flask:
             if interval:
                 bot.config.interval_minutes = max(2.0, interval)  # faster than this just gets you blocked
             bot.config.paused = "paused" in request.form
+            bot.config.all_store_restocks = "all_store_restocks" in request.form
             bot.save()
         bot._wake.set()  # apply the new interval now
         return done("Paused." if bot.config.paused else "Settings saved.")

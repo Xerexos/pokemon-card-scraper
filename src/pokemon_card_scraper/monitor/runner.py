@@ -52,6 +52,18 @@ def drawing_kind(listing: Listing) -> str | None:
     return None
 
 
+RESTOCK_WORDS = ("back in stock", "it's back", "its back", "is back", "are back", "now available", "available now",
+                 "restock", "in stock now", "now in stock", "available to order", "available for purchase",
+                 "ready to order", "you asked us to let you know")
+NOT_RESTOCK = ("out of stock", "sold out", "no longer available", "unavailable")
+
+
+def is_restock_email(listing: Listing) -> bool:
+    text = normalize(listing.title)
+    return (any(w in text for w in RESTOCK_WORDS) and not any(w in text for w in NOT_RESTOCK)
+            and drawing_kind(listing) is None)
+
+
 def friendly_error(exc: Exception) -> str:
     """A short reason for the phone app; the full error stays in the logs."""
     if isinstance(exc, requests.Timeout):
@@ -225,6 +237,7 @@ class Bot:
         self.running = True
         for source in self.sources["shopify"] + self.sources["facebook_email"] + self.sources["store_email"]:
             source.reset()
+        self._emails_handled: set[str] = set()
         if (self.config.store_email or {}).get("drawing_alerts", True):
             sent += self._check_drawings()
         for watch in [w for w in self.config.watches if w.enabled]:
@@ -242,6 +255,8 @@ class Bot:
                         if not matches(listing, watch):
                             continue
                         reason = self.state.update(listing)
+                        if listing.source == "store_email":
+                            self._emails_handled.add(listing.id)
                         if reason and not first_run:
                             self._alert(listing, reason, watch.name)
                             sent += 1
@@ -249,6 +264,8 @@ class Bot:
                         self.state.mark_seeded(scope)
                         log.info("%s on %s: first check, saved %d listings without alerting",
                                  watch.name, source.name, sum(matches(item, watch) for item in found))
+        if self.config.all_store_restocks:
+            sent += self._check_all_restock_emails()
         for page in [p for p in self.config.product_pages if p.enabled]:
             now = time.time()
             if now < self._next_page_check.get(page.url, 0):
@@ -299,6 +316,26 @@ class Bot:
                 if self.state.update(marker) == "new":  # once per email
                     self._alert(marker, kind, f"{store} drawing")
                     sent += 1
+        return sent
+
+    def _check_all_restock_emails(self) -> int:
+        """Every store "back in stock" email, even if no search matches it (Settings switch)."""
+        sent = 0
+        for source in self.sources["store_email"]:
+            found = self._fetch(source.name, lambda: source.search("*"))
+            if found is None:
+                continue
+            first_run = not self.state.is_seeded("all-store-restocks")
+            for listing in found:
+                if listing.id in self._emails_handled or not is_restock_email(listing):
+                    continue
+                store = (listing.seller or "store").split(".")[0].title()
+                marker = Listing(source="restock_email", id=listing.id, title=listing.title, url=listing.url,
+                                 price=listing.price, in_stock=True, seller=listing.seller)
+                if self.state.update(marker) == "new" and not first_run:
+                    self._alert(marker, "restock", f"{store} restock email")
+                    sent += 1
+            self.state.mark_seeded("all-store-restocks")
         return sent
 
     def page_every(self, page) -> float:

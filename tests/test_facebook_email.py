@@ -168,3 +168,62 @@ def test_drawing_alerts(tmp_path):
     bot.run_once()
     bot.run_once()  # same email: no repeat
     assert sent == [("drawing open", "Target drawing", "https://www.target.com/drawing")]
+
+
+def test_all_store_restocks_switch(tmp_path):
+    from pokemon_card_scraper.monitor.runner import is_restock_email
+    from pokemon_card_scraper.monitor.models import Listing
+
+    def lst(subject):
+        return Listing(source="store_email", id=subject, title=subject, url="u", price=None, in_stock=True)
+
+    assert is_restock_email(lst("It's back! Pokémon Surging Sparks Booster Bundle"))
+    assert is_restock_email(lst("Good news: an item you wanted is back in stock"))
+    assert not is_restock_email(lst("Sorry, Pokémon ETB is sold out"))
+    assert not is_restock_email(lst("Enter the Pokémon drawing now — entries open"))
+    assert not is_restock_email(lst("Your order has shipped"))
+
+    def target(subject, body, mid):
+        m = make_email(subject, body, msg_id=mid)
+        m.replace_header("From", "Target <guest@em.target.com>")
+        return m
+
+    box = {1: target("It's back: Pokémon Mini Tin", "Back in stock now $9.99 https://www.target.com/p/a", "<old@x>")}
+    conf = Config(watches=[Watch(name="Surging Sparks BB", query="surging sparks", require=["surging sparks"],
+                                 sources=["store_email"])],
+                  product_pages=[], shopify_stores=[], state_file=str(tmp_path / "s.db"), all_store_restocks=True)
+    sent = []
+
+    class Collect:
+        def send(self, item, reason, watch):
+            sent.append((reason, watch, item.title.split(" — ")[0]))
+
+    bot = Bot(conf, notifier=Collect())
+    bot.sources["store_email"] = [FacebookEmailSource("h", "u", "p", name="store_email", from_contains=["target.com"],
+                                                      connect=lambda h: FakeIMAP(box))]
+    bot.run_once()  # first check: records the email already there
+    assert sent == []
+    box[2] = target("It's back: Pokémon 30th Celebration ex Box", "Now available $21.99", "<a@x>")
+    box[3] = target("It's back: Surging Sparks Booster Bundle", "Back in stock $26.94", "<b@x>")
+    bot.run_once()
+    assert ("restock", "Target restock email", "It's back: Pokémon 30th Celebration ex Box") in sent
+    # the Surging Sparks email matched a search, so it alerts once through that search, not twice
+    assert [s for s in sent if "Surging" in s[2]] == [("new", "Surging Sparks BB", "It's back: Surging Sparks Booster Bundle")]
+
+    conf.all_store_restocks = False
+    box[4] = target("It's back: Journey Together ETB", "Back in stock", "<c@x>")
+    bot.run_once()
+    assert not any("Journey" in s[2] for s in sent)
+
+
+def test_switch_saved_from_dashboard(tmp_path):
+    import re
+    import yaml
+    from test_web import login, make as make_web
+
+    bot, client = make_web(tmp_path)
+    csrf = login(client)
+    client.post("/settings", data={"csrf": csrf, "interval": "10", "all_store_restocks": "on"})
+    assert bot.config.all_store_restocks
+    assert yaml.safe_load((tmp_path / "watches.yaml").read_text())["all_store_restocks"] is True
+    assert re.search(r'name="all_store_restocks" checked', client.get("/").get_data(as_text=True))

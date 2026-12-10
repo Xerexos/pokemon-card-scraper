@@ -133,6 +133,7 @@ The bot serves a small control panel on port 8080. Open it on your phone and add
 - add product pages to watch for restocks, and card shops,
 - change how often it checks, pause it, or run a check now,
 - see recent alerts and any site that's blocking the bot,
+- turn on **every store restock email**: an urgent alert for any "back in stock" email from the stores, even when it doesn't match one of your searches,
 - send a test alert,
 - add the **recommended searches** in one tap: the current and upcoming drops (30th Celebration, Flowing Fists) with fair max prices. They skip searches you already have, and you can edit or turn off any of them,
 - **quick-check** by hand: one button per watched product page, showing the bot's last result next to it, plus one-tap links to each of your searches on Target, Costco, Walmart, Best Buy, Pokémon Center and GameStop (the last two through a Google search limited to that store's site). Pages open in the store's app if it's installed. Items you've tapped turn grey for an hour so you can see where you are in the list. You're the one browsing, so nothing gets blocked.

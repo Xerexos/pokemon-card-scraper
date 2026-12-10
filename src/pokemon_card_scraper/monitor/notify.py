@@ -30,7 +30,7 @@ def describe(listing: Listing, reason: str, watch: str) -> tuple[str, str]:
     if listing.source == "facebook_email":
         where = f"Facebook group {listing.seller}" if listing.seller else "Facebook group"
         body = f"{listing.title}\n{price} · {where}"
-    elif listing.source == "store_email":
+    elif listing.source in ("store_email", "restock_email"):
         body = f"{listing.title}\n{price} · email from {listing.seller or 'store'}"
     else:
         body = f"{listing.title}\n{price} · {listing.source}" + (f" · seller {listing.seller}" if listing.seller else "")
