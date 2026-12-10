@@ -9,7 +9,7 @@ import requests
 from .models import Listing
 
 log = logging.getLogger(__name__)
-URGENT_REASONS = {"restock", "in stock"}
+URGENT_REASONS = {"restock", "in stock", "drawing open", "drawing won"}
 STORE_SOURCES = ("bestbuy", "shopify:", "page:", "store_email")
 
 
@@ -20,7 +20,8 @@ def is_urgent(listing: Listing, reason: str) -> bool:
     return reason == "new" and listing.source.startswith(STORE_SOURCES)
 
 
-LABELS = {"new": "New listing", "in stock": "In stock", "restock": "Back in stock", "price drop": "Price drop"}
+LABELS = {"drawing open": "Drawing open, enter now", "drawing won": "🎉 You were picked in a drawing",
+          "new": "New listing", "in stock": "In stock", "restock": "Back in stock", "price drop": "Price drop"}
 
 
 def describe(listing: Listing, reason: str, watch: str) -> tuple[str, str]:

@@ -135,3 +135,36 @@ def test_store_restock_email():
     assert item.source == "store_email" and item.seller == "target.com"
     assert item.price == 26.99 and item.url.endswith("A-93954446")
     assert matches(item, Watch(name="w", query="prismatic", require=["prismatic", "booster bundle"]))
+
+
+def test_drawing_alerts(tmp_path):
+    from pokemon_card_scraper.monitor.runner import drawing_kind
+    from pokemon_card_scraper.monitor.models import Listing
+
+    def mail(subject, body=""):
+        return Listing(source="store_email", id=subject, title=f"{subject} — {body}", url="https://www.target.com/x",
+                       price=None, in_stock=True, seller="target.com")
+
+    assert drawing_kind(mail("Enter now: Pokémon TCG drawing is open", "Entries close Friday at 10am CT")) == "drawing open"
+    assert drawing_kind(mail("You've been selected!", "You won the Pokémon drawing. Buy within 48 hours.")) == "drawing won"
+    assert drawing_kind(mail("Drawing results", "Unfortunately you were not selected this time.")) is None
+    assert drawing_kind(mail("Weekly deals on toys", "Save 20% on Pokémon plush")) is None
+
+    box = {1: make_email("Enter the Pokémon drawing now", "The Target drawing is open. One entry per guest.\n"
+                         "https://www.target.com/drawing", msg_id="<d1@x>"),
+           2: make_email("Your order shipped", "Tracking inside", msg_id="<o1@x>")}
+    for m in box.values():
+        m.replace_header("From", "Target <guest@em.target.com>")
+    conf = Config(watches=[], product_pages=[], shopify_stores=[], state_file=str(tmp_path / "s.db"))
+    sent = []
+
+    class Collect:
+        def send(self, item, reason, watch):
+            sent.append((reason, watch, item.url))
+
+    bot = Bot(conf, notifier=Collect())
+    bot.sources["store_email"] = [FacebookEmailSource("h", "u", "p", name="store_email", from_contains=["target.com"],
+                                                      connect=lambda h: FakeIMAP(box))]
+    bot.run_once()
+    bot.run_once()  # same email: no repeat
+    assert sent == [("drawing open", "Target drawing", "https://www.target.com/drawing")]

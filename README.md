@@ -84,6 +84,7 @@ for card in client.iter_cards("name:pikachu rarity:Promo", limit=10):
 | **Best Buy** | Official Products API: online availability and price | Free key from [developer.bestbuy.com](https://developer.bestbuy.com) |
 | **Distributors and card shops on Shopify** | Each store's public catalogue feed (`/products.json`) | The store's web address |
 | **Facebook groups** | Facebook's own notification emails for new group posts, read from your inbox (read-only). Nothing logs into Facebook. | Email notifications turned on, plus an email app password |
+| **Store drawings** | Target's and Walmart's drawing emails: an urgent alert when a drawing opens, and when you're picked. You enter yourself (one entry per person). | Sign up for the store's drawing emails with the inbox the bot reads |
 | **Store restock emails** | The "back in stock" emails stores send after you tap **Notify me** on a product, read from your inbox | Same email login as Facebook groups |
 | **Target, Walmart, Costco, Pokémon Center, GameStop and other stores** | Product pages you choose: the bot reads the stock and price data the page publishes for search engines | The product page's URL |
 

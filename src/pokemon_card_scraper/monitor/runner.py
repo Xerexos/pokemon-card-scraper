@@ -30,6 +30,28 @@ SLOW_STORE_MIN = 30  # minutes; never check these more often
 DEFAULT_STORE_SENDERS = ["target.com", "costco.com", "walmart.com", "bestbuy.com", "pokemoncenter.com", "gamestop.com"]
 
 
+DRAWING_WORDS = ("drawing", "raffle", "lottery", "selected to purchase", "chance to buy", "chance to purchase")
+WON_WORDS = ("you've been selected", "you have been selected", "you were selected", "you’ve been selected",
+             "you won", "you're a winner", "you’re a winner", "congratulations")
+LOST_WORDS = ("not selected", "weren't selected", "were not selected", "weren’t selected", "better luck",
+              "drawing has ended", "drawing is closed", "drawing has closed")
+OPEN_WORDS = ("enter", "entry", "entries", "now open", "is open", "sign up", "register", "opens", "starts")
+
+
+def drawing_kind(listing: Listing) -> str | None:
+    """Is this store email about a drawing? "drawing won", "drawing open" or None."""
+    text = normalize(listing.title)  # also turns curly apostrophes into plain text
+    if not any(w in text for w in DRAWING_WORDS):
+        return None
+    if any(normalize(w) in text for w in LOST_WORDS):
+        return None
+    if any(normalize(w) in text for w in WON_WORDS):
+        return "drawing won"
+    if any(w in text for w in OPEN_WORDS):
+        return "drawing open"
+    return None
+
+
 def friendly_error(exc: Exception) -> str:
     """A short reason for the phone app; the full error stays in the logs."""
     if isinstance(exc, requests.Timeout):
@@ -198,6 +220,8 @@ class Bot:
         self.running = True
         for source in self.sources["shopify"] + self.sources["facebook_email"] + self.sources["store_email"]:
             source.reset()
+        if (self.config.store_email or {}).get("drawing_alerts", True):
+            sent += self._check_drawings()
         for watch in [w for w in self.config.watches if w.enabled]:
             for kind in watch.sources:
                 for source in self.sources.get(kind, []):
@@ -253,6 +277,23 @@ class Bot:
         self.running = False
         self.last_run = time.time()
         self.last_alerts = sent
+        return sent
+
+    def _check_drawings(self) -> int:
+        """Alert on store drawing emails (open / you won), whatever your searches are."""
+        sent = 0
+        for source in self.sources["store_email"]:
+            found = self._fetch(source.name, lambda: source.search("*"))
+            for listing in found or []:
+                kind = drawing_kind(listing)
+                if not kind:
+                    continue
+                store = (listing.seller or "store").split(".")[0].title()
+                marker = Listing(source="drawing", id=listing.id, title=listing.title, url=listing.url,
+                                 price=listing.price, in_stock=True, seller=listing.seller)
+                if self.state.update(marker) == "new":  # once per email
+                    self._alert(marker, kind, f"{store} drawing")
+                    sent += 1
         return sent
 
     def page_every(self, page) -> float:

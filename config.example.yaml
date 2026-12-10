@@ -35,6 +35,7 @@ facebook_email:
 # Uses the same inbox login as facebook_email. Add `store_email` to a search's sources.
 store_email:
   senders: [target.com, costco.com, walmart.com, bestbuy.com, pokemoncenter.com, gamestop.com]
+  drawing_alerts: true   # urgent alert when a store emails that a drawing is open, or that you won one
 
 # Card distributors and hobby shops that run on Shopify. The bot reads each store's
 # public catalogue (https://store/products.json). Put in your own stores' addresses.

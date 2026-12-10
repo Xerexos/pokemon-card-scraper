@@ -46,3 +46,7 @@ def test_urgent_can_be_turned_off():
     sent = capture(n)
     n.send(item("page:target.com"), "restock", "Target ETB")
     assert sent[0][1]["json"]["priority"] == 3
+
+
+def test_drawing_alerts_are_urgent():
+    assert is_urgent(item("drawing"), "drawing open") and is_urgent(item("drawing"), "drawing won")
