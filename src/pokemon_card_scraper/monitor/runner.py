@@ -23,7 +23,8 @@ log = logging.getLogger(__name__)
 BLOCK_BACKOFF = 30 * 60  # first pause after a source blocks us; triples each time, up to a day
 MAX_BACKOFF = 24 * 3600
 # Stores with heavy bot protection: checked slowly, paused longer when they push back.
-SLOW_STORES = {"target.com": 45, "costco.com": 45, "pokemoncenter.com": 45, "walmart.com": 30}
+SLOW_STORES = {"target.com": 45, "costco.com": 45, "pokemoncenter.com": 45, "gamestop.com": 45,
+               "walmart.com": 30}
 WAITING_ROOM_REPEAT = 60 * 60  # tell you about a waiting room at most once an hour per store
 SLOW_STORE_MIN = 30  # minutes; never check these more often
 DEFAULT_STORE_SENDERS = ["target.com", "costco.com", "walmart.com", "bestbuy.com", "pokemoncenter.com", "gamestop.com"]

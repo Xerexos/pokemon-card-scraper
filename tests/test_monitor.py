@@ -164,6 +164,7 @@ def test_slow_store_schedule_and_backoff(tmp_path, monkeypatch):
 
     bot = Bot(conf, notifier=Note())
     assert [bot.page_every(p) for p in pages] == [45, 30, 60, 10]
+    assert bot.page_every(ProductPage(url="https://www.gamestop.com/toys-games/trading-cards/products/x/1.html")) == 45
 
     calls = []
 
